@@ -59,9 +59,15 @@ if (Get-Process NabyScape -ErrorAction SilentlyContinue) {
     for ($i = 0; $i -lt 40 -and (Get-Process NabyScape -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
     Get-Process NabyScape -ErrorAction SilentlyContinue | Stop-Process -Force
 }
-Copy-Item -LiteralPath $installed -Destination "$installed.before-mods.bak" -Force
-Copy-Item -LiteralPath $built -Destination $installed -Force
+# Keep the very first (official) copy as the backup; never overwrite it with a modded one.
+$backup = "$installed.before-mods.bak"
+if (-not (Test-Path $backup)) { Copy-Item -LiteralPath $installed -Destination $backup }
+# Windows can hold the file for a moment after the app exits, so retry briefly.
+for ($i = 0; ; $i++) {
+    try { Copy-Item -LiteralPath $built -Destination $installed -Force -ErrorAction Stop; break }
+    catch { if ($i -ge 40) { Fail "Couldn't replace NabyScape.exe (it's still in use). Quit NabyScape from the tray and run this again." }; Start-Sleep -Milliseconds 500 }
+}
 Start-Process -FilePath $installed
 Write-Host "`nDone. NabyScape is running with your mods." -ForegroundColor Green
-Write-Host "(The previous version was saved as NabyScape.exe.before-mods.bak in $installDir.)"
+Write-Host "(Your original official copy is kept as NabyScape.exe.before-mods.bak in $installDir.)"
 Start-Sleep -Seconds 3
