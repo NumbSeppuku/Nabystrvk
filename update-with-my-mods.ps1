@@ -59,9 +59,6 @@ if (Get-Process NabyScape -ErrorAction SilentlyContinue) {
     for ($i = 0; $i -lt 40 -and (Get-Process NabyScape -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
     Get-Process NabyScape -ErrorAction SilentlyContinue | Stop-Process -Force
 }
-# Keep the very first (official) copy as the backup; never overwrite it with a modded one.
-$backup = "$installed.before-mods.bak"
-if (-not (Test-Path $backup)) { Copy-Item -LiteralPath $installed -Destination $backup }
 # Windows can hold the file for a moment after the app exits, so retry briefly.
 for ($i = 0; ; $i++) {
     try { Copy-Item -LiteralPath $built -Destination $installed -Force -ErrorAction Stop; break }
@@ -69,5 +66,5 @@ for ($i = 0; ; $i++) {
 }
 Start-Process -FilePath $installed
 Write-Host "`nDone. NabyScape is running with your mods." -ForegroundColor Green
-Write-Host "(Your original official copy is kept as NabyScape.exe.before-mods.bak in $installDir.)"
+Write-Host "(To go back to the official version, reinstall it from https://github.com/BillyNabil/nabyscape/releases)"
 Start-Sleep -Seconds 3
