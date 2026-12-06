@@ -1,4 +1,4 @@
-// ─────────────────────────────────────────────────────────────────────────────
+﻿// ─────────────────────────────────────────────────────────────────────────────
 // MOD: merged island pages.
 //   • "Time" (page id "focus"): clock + stopwatch header, then Timer / Focus.
 //     Clock and Stopwatch no longer get pages of their own.
@@ -331,6 +331,7 @@ public sealed partial class OverlayWindow
     private void AppendAgendaTasks(int start)
     {
         if (calendarEditing) { CompactEventEditor(start); return; }
+        ModEnhanceCalendar(start);   // quick-add box, due marks/rows (CalendarExtras.cs)
         if (!AgendaMerged || !ToolOn("tasks")) return;
         double maxHeight = app.Settings.PanelMaxHeight, scale = app.Settings.PanelScale;
 
@@ -439,8 +440,32 @@ public sealed partial class OverlayWindow
         }
         else foreach (var part in parts.Skip(4).Take(4)) toolsContent.Children.Add(part);
 
+        // Location (ours) next to the meeting link.
         Label(parts[8], "Meeting URL · optional");
-        toolsContent.Children.Add(parts[8]); toolsContent.Children.Add(parts[9]);
+        var placeLabel = UI.Text("Location · optional", 11, UI.Muted); placeLabel.Margin = new Thickness(0, 0, 0, 4);
+        var place = UI.Input("Event location", ""); place.MaxLength = 200; place.Margin = new Thickness(0, 0, 0, 8);
+        if (parts[9] is FrameworkElement link) link.Margin = new Thickness(0, 0, 0, 8);
+        if (bodyWidth >= 360)
+        {
+            var extras = new Grid();
+            extras.ColumnDefinitions.Add(new ColumnDefinition()); extras.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) }); extras.ColumnDefinitions.Add(new ColumnDefinition());
+            var placeColumn = new StackPanel(); placeColumn.Children.Add(placeLabel); placeColumn.Children.Add(place);
+            var linkColumn = new StackPanel(); linkColumn.Children.Add(parts[8]); linkColumn.Children.Add(parts[9]);
+            Grid.SetColumn(linkColumn, 2);
+            extras.Children.Add(placeColumn); extras.Children.Add(linkColumn);
+            toolsContent.Children.Add(extras);
+        }
+        else { toolsContent.Children.Add(placeLabel); toolsContent.Children.Add(place); toolsContent.Children.Add(parts[8]); toolsContent.Children.Add(parts[9]); }
+        // Upstream's Save runs first; then attach the location to the event it just added.
+        var before = app.Calendar.Events.Select(e => e.Id).ToHashSet();
+        save.Click += (_, _) =>
+        {
+            string where = place.Text.Trim();
+            if (where.Length == 0 || app.Calendar.Events.FirstOrDefault(e => !before.Contains(e.Id)) is not CalendarEvent added) return;
+            ModCalendarExtras.SetExtra(added.Id, where, false, app.Calendar.Events.Select(e => e.Id));
+            ModCalendarExtras.Remember(added.Title, where);
+            RefreshTools();
+        };
         if (parts[10] is FrameworkElement status) status.Margin = new Thickness(0, 6, 0, 0);
         toolsContent.Children.Add(parts[10]);
     }

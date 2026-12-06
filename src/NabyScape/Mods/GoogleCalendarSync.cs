@@ -35,6 +35,7 @@ internal sealed class ModCalendarFeed
     public string Color { get; set; } = "";
     [JsonIgnore] public List<CalendarEvent> Events = new();
     [JsonIgnore] public HashSet<string> AllDay = new();
+    [JsonIgnore] public Dictionary<string, string> Locations = new();
     [JsonIgnore] public string Error = "";
     [JsonIgnore] public DateTime? LastSync;
     [JsonIgnore] public string DisplayName => Name.Trim().Length > 0 ? Name.Trim() : "Calendar";
@@ -50,6 +51,7 @@ internal static class ModGoogleCalendar
     private static List<ModCalendarFeed>? feeds;
     private static List<CalendarEvent> events = new();
     private static HashSet<string> allDay = new();
+    private static Dictionary<string, string> locations = new();
     private static DispatcherTimer? timer;
 
     public static IReadOnlyList<CalendarEvent> Events => events;
@@ -59,6 +61,7 @@ internal static class ModGoogleCalendar
     public static bool Connected => Store.Count > 0;
     public static bool IsGoogle(CalendarEvent item) => item.Id.StartsWith("gcal:", StringComparison.Ordinal);
     public static bool IsAllDay(CalendarEvent item) => allDay.Contains(item.Id);
+    public static string? LocationOf(CalendarEvent item) => locations.TryGetValue(item.Id, out var place) ? place : null;
 
     public static ModCalendarFeed? FeedOf(CalendarEvent item)
     {
@@ -106,6 +109,8 @@ internal static class ModGoogleCalendar
         list.Sort((a, b) => a.Start.CompareTo(b.Start));
         events = list;
         allDay = Store.SelectMany(f => f.AllDay).ToHashSet();
+        locations = new();
+        foreach (var feed in Store) foreach (var pair in feed.Locations) locations[pair.Key] = pair.Value;
     }
 
     private static string NextColor()
@@ -195,7 +200,7 @@ internal static class ModGoogleCalendar
             keys.Write(feed.Id, uri!.AbsoluteUri);
             feed.Name = parsed.Name.Length > 0 ? parsed.Name : $"Calendar {Store.Count + 1}";
             if (feed.Name.Length > 60) feed.Name = feed.Name[..60];
-            feed.Events = parsed.Events; feed.AllDay = parsed.AllDay; feed.LastSync = DateTime.Now;
+            feed.Events = parsed.Events; feed.AllDay = parsed.AllDay; feed.Locations = parsed.Locations; feed.LastSync = DateTime.Now;
             Store.Add(feed); Save(); Rebuild();
             return null;
         }
@@ -217,7 +222,7 @@ internal static class ModGoogleCalendar
                 try
                 {
                     var parsed = await FetchAsync(uri, feed.Id);
-                    feed.Events = parsed.Events; feed.AllDay = parsed.AllDay; feed.LastSync = DateTime.Now; feed.Error = "";
+                    feed.Events = parsed.Events; feed.AllDay = parsed.AllDay; feed.Locations = parsed.Locations; feed.LastSync = DateTime.Now; feed.Error = "";
                     if (feed.Name.Length == 0 && parsed.Name.Length > 0) { feed.Name = parsed.Name.Length > 60 ? parsed.Name[..60] : parsed.Name; renamed = true; }
                 }
                 catch (Exception ex) { feed.Error = Friendly(ex); }   // keep that calendar's last good events
@@ -239,7 +244,7 @@ internal static class ModGoogleCalendar
         _ => ex.Message
     };
 
-    private static async Task<(List<CalendarEvent> Events, HashSet<string> AllDay, string Name)> FetchAsync(Uri uri, string feedId)
+    private static async Task<(List<CalendarEvent> Events, HashSet<string> AllDay, string Name, Dictionary<string, string> Locations)> FetchAsync(Uri uri, string feedId)
     {
         using var response = await http.GetAsync(uri);
         response.EnsureSuccessStatusCode();
@@ -256,12 +261,12 @@ internal static class IcsParser
     private sealed record Prop(string Name, Dictionary<string, string> Params, string Value);
     private sealed class Raw
     {
-        public string Uid = "", Summary = "", Url = "", Status = "";
+        public string Uid = "", Summary = "", Url = "", Status = "", Location = "";
         public Prop? Start, End, RecurrenceId; public string? Duration, RRule;
         public List<Prop> ExDates = new();
     }
 
-    public static (List<CalendarEvent> Events, HashSet<string> AllDay, string Name) Parse(string text, DateTime windowStart, DateTime windowEnd, string idPrefix)
+    public static (List<CalendarEvent> Events, HashSet<string> AllDay, string Name, Dictionary<string, string> Locations) Parse(string text, DateTime windowStart, DateTime windowEnd, string idPrefix)
     {
         var raws = new List<Raw>();
         string name = "";
@@ -276,6 +281,7 @@ internal static class IcsParser
             {
                 case "UID": current.Uid = prop.Value; break;
                 case "SUMMARY": current.Summary = Unescape(prop.Value); break;
+                case "LOCATION": current.Location = Unescape(prop.Value).Trim(); break;
                 case "DTSTART": current.Start = prop; break;
                 case "DTEND": current.End = prop; break;
                 case "DURATION": current.Duration = prop.Value; break;
@@ -295,6 +301,7 @@ internal static class IcsParser
 
         var list = new List<CalendarEvent>();
         var allDay = new HashSet<string>();
+        var locations = new Dictionary<string, string>();
         var windowStartOffset = new DateTimeOffset(windowStart);
         var windowEndOffset = new DateTimeOffset(windowEnd);
         foreach (var raw in raws)
@@ -319,11 +326,12 @@ internal static class IcsParser
                 var item = new CalendarEvent { Id = $"{idPrefix}{raw.Uid}:{occurrence.UtcTicks}", Title = title, Start = occurrence, End = finish, MeetingUrl = url };
                 list.Add(item);
                 if (isDate) allDay.Add(item.Id);
+                if (raw.Location.Length > 0) locations[item.Id] = raw.Location.Length > 200 ? raw.Location[..200] : raw.Location;
                 if (list.Count >= 2000) break;
             }
         }
         list.Sort((a, b) => a.Start.CompareTo(b.Start));
-        return (list, allDay, name);
+        return (list, allDay, name, locations);
     }
 
     // ── recurrence ─────────────────────────────────────────────────────────────
@@ -488,28 +496,4 @@ public sealed partial class OverlayWindow
         ModGoogleCalendar.Changed += () => { if (!ModGoogleCalendar.Syncing) CalendarChanged(); };
         ModGoogleCalendar.Start();
     }
-
-    // Hooked from CalendarAgendaEvent: Google events can't be deleted here, and all-day
-    // events read "All day" instead of 00:00.
-    private static void ModDecorateAgendaEvent(CalendarEvent item, TextBlock time, TextBlock range, FrameworkElement actions)
-    {
-        if (!ModGoogleCalendar.IsGoogle(item)) return;
-        actions.Visibility = Visibility.Collapsed;
-        var feed = ModGoogleCalendar.FeedOf(item);
-        time.ToolTip = range.ToolTip = "From " + (feed?.DisplayName ?? "Google Calendar");
-        if (feed != null && time.Parent is Grid row)
-            foreach (var rail in row.Children.OfType<Border>().Where(b => Grid.GetColumn(b) == 1)) rail.Background = UI.Brush(feed.Color);
-        if (ModGoogleCalendar.IsAllDay(item))
-        {
-            time.Text = "All day";
-            var last = item.End.LocalDateTime.AddDays(-1).Date;
-            range.Text = last <= item.Start.LocalDateTime.Date ? "All day" : $"{item.Start.LocalDateTime:MMM d} – {last:MMM d}";
-        }
-    }
-
-    private static string ModEventTimes(CalendarEvent item) =>
-        ModGoogleCalendar.IsAllDay(item) ? "All day" : item.Start.ToLocalTime().ToString("HH:mm") + " – " + item.End.ToLocalTime().ToString("HH:mm");
-    private static string ModEventColor(CalendarEvent item) => ModGoogleCalendar.ColorOf(item) ?? CalendarAccent;
-    private static string ModEventStart(CalendarEvent item) =>
-        ModGoogleCalendar.IsAllDay(item) ? "All day" : item.Start.ToLocalTime().ToString("HH:mm");
 }

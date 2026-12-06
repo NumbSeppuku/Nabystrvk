@@ -1,4 +1,4 @@
-// ─────────────────────────────────────────────────────────────────────────────
+﻿// ─────────────────────────────────────────────────────────────────────────────
 // MOD: per-task details (notes, a link, a picture) in a pop-up card. Opened from
 // the hover-only details button on a task row, by right-clicking a row, or by
 // clicking a task's arc on the ring. Nothing is added to the normal layout; a
@@ -26,7 +26,10 @@ public sealed class ModTaskDetail
     public string Notes { get; set; } = "";
     public string Link { get; set; } = "";
     public string Image { get; set; } = "";
-    internal bool IsEmpty => Notes.Trim().Length == 0 && Link.Trim().Length == 0 && Image.Length == 0;
+    public string Location { get; set; } = "";
+    public string Due { get; set; } = "";          // yyyy-MM-dd
+    internal bool IsEmpty => Notes.Trim().Length == 0 && Link.Trim().Length == 0 && Image.Length == 0 && Location.Trim().Length == 0 && Due.Length == 0;
+    internal DateTime? DueDate => DateTime.TryParseExact(Due, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
 }
 
 public sealed partial class OverlayWindow
@@ -47,7 +50,9 @@ public sealed partial class OverlayWindow
         }
     }
 
-    private static bool ModHasTaskDetails(string id) => ModTaskDetails.TryGetValue(id, out var detail) && !detail.IsEmpty;
+    private static bool ModHasTaskDetails(string id) => ModTaskDetails.TryGetValue(id, out var detail) && (detail.Notes.Trim().Length > 0 || detail.Link.Trim().Length > 0 || detail.Image.Length > 0);
+    internal static ModTaskDetail? ModDetailOf(string id) => ModTaskDetails.TryGetValue(id, out var detail) ? detail : null;
+    internal static ModTaskDetail ModDetailFor(string id) => ModTaskDetails.TryGetValue(id, out var detail) ? detail : ModTaskDetails[id] = new ModTaskDetail();
 
     private void ModSaveTaskDetails()
     {
@@ -98,7 +103,6 @@ public sealed partial class OverlayWindow
     {
         if (modDetailsPopup != null) modDetailsPopup.IsOpen = false;
         var detail = ModTaskDetails.TryGetValue(task.Id, out var existing) ? existing : new ModTaskDetail();
-        bool hadDetails = !detail.IsEmpty;
         void Changed() => ModTaskDetails[task.Id] = detail;
 
         var card = new Border
@@ -145,6 +149,37 @@ public sealed partial class OverlayWindow
         link.TextChanged += (_, _) => { detail.Link = link.Text; Changed(); LinkState(); };
         DockPanel.SetDock(open, Dock.Right); linkRow.Children.Add(open); linkRow.Children.Add(link);
         content.Children.Add(linkRow);
+
+        // Location (opens in Google Maps) and due day, side by side.
+        var placeColumn = new StackPanel(); var dueColumn = new StackPanel();
+        placeColumn.Children.Add(UI.Text("Location", 10, UI.Muted));
+        var placeRow = new DockPanel { LastChildFill = true };
+        var place = ModField("Task location", detail.Location); place.MaxLength = 200;
+        var map = Icons.Button("arrow", "Open in Google Maps", () => ModOpenMaps(place.Text), false, 28);
+        map.Margin = new Thickness(6, 4, 0, 10); map.VerticalAlignment = VerticalAlignment.Top; map.ToolTip = "Open in Google Maps";
+        void PlaceState() => map.IsEnabled = place.Text.Trim().Length > 0;
+        PlaceState();
+        place.TextChanged += (_, _) => { detail.Location = place.Text.Trim(); Changed(); PlaceState(); };
+        DockPanel.SetDock(map, Dock.Right); placeRow.Children.Add(map); placeRow.Children.Add(place);
+        placeColumn.Children.Add(placeRow);
+        var dueLabel = UI.Text("Due", 10, UI.Muted); dueColumn.Children.Add(dueLabel);
+        var due = ModField("Task due day", detail.DueDate is DateTime d0 ? d0.ToString(d0.Year == DateTime.Today.Year ? "MMM d" : "MMM d yyyy", System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant() : "");
+        due.MaxLength = 40; due.ToolTip = "fri, tomorrow, dec 25, 12/25…";
+        due.TextChanged += (_, _) =>
+        {
+            string typed = due.Text.Trim();
+            var parsed = typed.Length == 0 ? null : ModQuick.ReadDate(typed, DateTime.Today);
+            if (typed.Length == 0) { detail.Due = ""; dueLabel.Text = "Due"; }
+            else if (parsed is DateTime when) { detail.Due = when.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture); dueLabel.Text = "Due · " + when.ToString("ddd MMM d"); }
+            else dueLabel.Text = "Due · ?";
+            Changed();
+        };
+        if (detail.DueDate is DateTime d1) dueLabel.Text = "Due · " + d1.ToString("ddd MMM d");
+        dueColumn.Children.Add(due);
+        var placeDue = new Grid();
+        placeDue.ColumnDefinitions.Add(new ColumnDefinition()); placeDue.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) }); placeDue.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
+        Grid.SetColumn(dueColumn, 2); placeDue.Children.Add(placeColumn); placeDue.Children.Add(dueColumn);
+        content.Children.Add(placeDue);
 
         // Picture
         content.Children.Add(UI.Text("Picture", 10, UI.Muted));
@@ -247,7 +282,7 @@ public sealed partial class OverlayWindow
             ModSaveTaskDetails();
             if (ReferenceEquals(modDetailsPopup, popup)) modDetailsPopup = null;
             // Refresh so the "has details" dot appears or disappears.
-            if (hadDetails != ModHasTaskDetails(task.Id) && toolsMode == "calendar" && !calendarEditing) RefreshTools();
+            if (toolsMode == "calendar" && !calendarEditing) RefreshTools();   // dot, due badge and location line
         };
         modDetailsPopup = popup;
         popup.IsOpen = true;

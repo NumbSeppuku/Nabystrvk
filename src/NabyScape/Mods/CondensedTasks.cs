@@ -1,4 +1,4 @@
-// ─────────────────────────────────────────────────────────────────────────────
+﻿// ─────────────────────────────────────────────────────────────────────────────
 // MOD: the tasks column on "Calendar & tasks" condenses as the splitter is
 // dragged right (same crossfading stage host as the calendar):
 //   full    ≥125px  upstream tasks list (rows polished: one line + fade, hover-only ×)
@@ -88,7 +88,9 @@ public sealed partial class OverlayWindow
             if (task != null) ModRowActions(frame, overlay, remove, task);
             else { remove.HorizontalAlignment = HorizontalAlignment.Right; remove.VerticalAlignment = VerticalAlignment.Center; remove.Background = ModRowCover; overlay.Children.Add(remove); ModHoverOnly(remove, frame); }
             ModFadeOverflow(label);
-            row.SizeChanged += (_, _) => label.MaxWidth = Math.Max(40, row.ActualWidth - 34); // runs after upstream's -66
+            var meta = task != null ? ModTaskMeta(task, true) : null;
+            if (meta != null) { check.Content = null; var stack = new StackPanel(); stack.Children.Add(label); stack.Children.Add(meta); check.Content = stack; }
+            row.SizeChanged += (_, _) => { label.MaxWidth = Math.Max(40, row.ActualWidth - 34); if (meta != null) meta.MaxWidth = label.MaxWidth; }; // runs after upstream's -66
         }
         foreach (var empty in list.Children.OfType<TextBlock>()) ModFadeOverflow(empty);
     }
@@ -210,7 +212,9 @@ public sealed partial class OverlayWindow
         var x = Icons.Button("x", "Remove task " + text, () => MutateUtility(() => p.RemoveTask(task.Id)), false, 24);
         ModRowActions(frame, grid, x, task);
         ModFadeOverflow(label);
-        grid.SizeChanged += (_, _) => label.MaxWidth = Math.Max(24, grid.ActualWidth - 30);
+        var meta = ModTaskMeta(task, false);
+        if (meta != null) { check.Content = null; var stack = new StackPanel(); stack.Children.Add(label); stack.Children.Add(meta); check.Content = stack; }
+        grid.SizeChanged += (_, _) => { label.MaxWidth = Math.Max(24, grid.ActualWidth - 30); if (meta != null) meta.MaxWidth = label.MaxWidth; };
         frame.MouseEnter += (_, _) => frame.Background = UI.Brush("#0BFFFFFF");
         frame.MouseLeave += (_, _) => frame.Background = Brushes.Transparent;
         return frame;

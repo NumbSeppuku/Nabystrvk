@@ -93,7 +93,7 @@ public sealed partial class OverlayWindow
 
     private void SelectCalendarDay(DateTime day)
     {
-        calendarDay = day; calendarMonth = new(day.Year, day.Month, 1); calendarMonthExpanded = false; RefreshTools();
+        calendarDay = day; calendarMonth = new(day.Year, day.Month, 1); RefreshTools();
     }
 
     // ── compact ────────────────────────────────────────────────────────────────
@@ -104,15 +104,33 @@ public sealed partial class OverlayWindow
         var header = new DockPanel { LastChildFill = true, MinHeight = 30, Margin = new Thickness(0, 0, 0, 6) };
         var add = CalendarAddButton(28); add.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(add, Dock.Right); header.Children.Add(add);
+        bool monthOpen = calendarMonthExpanded;
+        var shown = monthOpen ? calendarMonth : calendarDay;
+        if (monthOpen)
+        {
+            var next = ModMonthArrow(true); next.Margin = new Thickness(0, 0, 4, 0);
+            DockPanel.SetDock(next, Dock.Right); header.Children.Add(next);
+            var previous = ModMonthArrow(false);
+            DockPanel.SetDock(previous, Dock.Right); header.Children.Add(previous);
+        }
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var month = UI.Heading(calendarDay.ToString("MMM"), 17);
-        var year = UI.Text(" " + calendarDay.ToString("yyyy"), 11, UI.Muted);
+        var month = UI.Heading(shown.ToString("MMM"), 17);
+        var year = UI.Text(" " + shown.ToString("yyyy"), 11, UI.Muted);
         title.Inlines.Add(new System.Windows.Documents.Run(month.Text) { FontSize = 17, Foreground = month.Foreground });
         title.Inlines.Add(new System.Windows.Documents.Run(year.Text) { FontSize = 11, Foreground = UI.Muted });
-        header.Children.Add(title);
+        // Click the month to open (or close) the month grid.
+        var toggle = UI.Button(monthOpen ? "Show week" : "Show month", () =>
+        {
+            calendarMonthExpanded = !calendarMonthExpanded;
+            if (calendarMonthExpanded) calendarMonth = new(calendarDay.Year, calendarDay.Month, 1);
+            RefreshTools();
+        });
+        toggle.Content = title; toggle.Background = Brushes.Transparent; toggle.BorderThickness = new Thickness(0); toggle.Padding = new Thickness(2, 0, 2, 0); toggle.Margin = new Thickness(-2, 0, 0, 0);
+        toggle.MinHeight = 28; toggle.HorizontalAlignment = HorizontalAlignment.Left; toggle.HorizontalContentAlignment = HorizontalAlignment.Left; toggle.ToolTip = monthOpen ? "Back to week" : "Month view";
+        header.Children.Add(toggle);
         view.Children.Add(header);
 
-        var week = new UniformGrid { Columns = 7, Margin = new Thickness(0, 2, 0, 12) };
+        var week = new UniformGrid { Columns = 7, Margin = new Thickness(0, 2, 0, 10), Visibility = monthOpen ? Visibility.Collapsed : Visibility.Visible };
         UI.Named(week, "Calendar week");
         foreach (var day in MinimalWidgets.Week(calendarDay))
         {
@@ -120,26 +138,33 @@ public sealed partial class OverlayWindow
             var letter = UI.Text(day.ToString("ddd")[..1], 9, UI.Muted); letter.HorizontalAlignment = HorizontalAlignment.Center; cell.Children.Add(letter);
             var number = UI.Text(day.Day.ToString(), 12); number.HorizontalAlignment = HorizontalAlignment.Center; number.VerticalAlignment = VerticalAlignment.Center;
             cell.Children.Add(new Border { Child = number, Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 4, 0, 3), Background = day == calendarDay ? UI.Brush("#343745") : Brushes.Transparent });
-            cell.Children.Add(new Border { Width = 3, Height = 3, CornerRadius = new CornerRadius(2), Background = UI.Brush(CalendarAccent), Opacity = DayEvents(day).Any() ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Center });
+            cell.Children.Add(ModDayMarks(day));
             var button = UI.Button(day.ToString("dddd, MMMM d, yyyy"), () => SelectCalendarDay(day));
             button.Content = cell; button.Background = Brushes.Transparent; button.BorderThickness = new Thickness(0); button.Padding = new Thickness(0); button.Margin = new Thickness(0); button.MinHeight = 0; button.ToolTip = day.ToString("D");
             week.Children.Add(button);
         }
         view.Children.Add(week);
+        if (monthOpen) view.Children.Add(ModMiniMonth());
+        view.Children.Add(ModQuickAddBox());
 
         var events = DayEvents(calendarDay).ToArray();
-        if (events.Length == 0) view.Children.Add(UI.Text("No events", 11, UI.Muted));
+        var due = ModDueOn(calendarDay).ToArray();
+        if (events.Length == 0) { var none = UI.Text("No events", 11, UI.Muted); none.Margin = new Thickness(0, 0, 0, due.Length > 0 ? 8 : 0); view.Children.Add(none); }
         foreach (var item in events)
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
             var rail = new Border { Width = 2, CornerRadius = new CornerRadius(1), Background = UI.Brush(ModEventColor(item)), Margin = new Thickness(0, 2, 8, 2) };
             DockPanel.SetDock(rail, Dock.Left); row.Children.Add(rail);
             var labels = new StackPanel();
-            var name = UI.Text(item.Title, 11); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; labels.Children.Add(name);
-            var time = UI.Text(ModEventTimes(item), 9.5, UI.Muted); time.Margin = new Thickness(0, 2, 0, 0); labels.Children.Add(time);
+            var name = UI.Text(item.Title, 11); ModFadeOverflow(name); labels.Children.Add(name);
+            var time = UI.Text("", 9.5, UI.Muted); time.Margin = new Thickness(0, 2, 0, 0); ModFadeOverflow(time); labels.Children.Add(time);
+            var entry = item; ModLiveText(time, () => ModJoin(ModEventTimes(entry), ModCountdown(entry)));
+            string place = ModCalendarExtras.LocationOf(item);
+            if (place.Length > 0) { var line = ModLocationLine(place, 9.5); line.Margin = new Thickness(0, 2, 0, 0); labels.Children.Add(line); }
             row.Children.Add(labels); row.ToolTip = item.Title;
             view.Children.Add(row);
         }
+        foreach (var task in due) view.Children.Add(ModDueRow(task, 11));
         return view;
     }
 
@@ -171,7 +196,8 @@ public sealed partial class OverlayWindow
         if (events.Length == 0) view.Children.Add(UI.Text("No events", 11, UI.Muted));
         foreach (var item in events.Take(3))
         {
-            var time = UI.Text(ModEventStart(item), 9.5, UI.Brush(ModEventColor(item)));
+            var time = UI.Text("", 9.5, UI.Brush(ModEventColor(item))); var entry = item;
+            ModLiveText(time, () => ModJoin(ModEventStart(entry), ModCountdown(entry))); ModFadeOverflow(time);
             var name = UI.Text(item.Title, 11); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; name.Margin = new Thickness(0, 1, 0, 8); name.ToolTip = item.Title;
             view.Children.Add(time); view.Children.Add(name);
         }

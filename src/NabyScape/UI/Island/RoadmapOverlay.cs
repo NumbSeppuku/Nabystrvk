@@ -111,7 +111,7 @@ public sealed partial class OverlayWindow
         for(int i=0;calendarMonthExpanded && i<42;i++)
         {
             long ticks=calendarMonth.Ticks+(long)(i-offset)*TimeSpan.TicksPerDay;if(ticks<DateTime.MinValue.Ticks || ticks>DateTime.MaxValue.Ticks)continue;
-            DateTime day=new(ticks);var button=UI.Button(day.Day.ToString(),()=>{calendarDay=day;calendarMonth=new(day.Year,day.Month,1);calendarMonthExpanded=false;RefreshTools();});button.FontSize=10;button.MinHeight=0;button.Padding=new(0);button.Margin=new(1);button.Tag=new CornerRadius(7);button.Foreground=day==calendarDay?Brushes.Black:day.Month==calendarMonth.Month?Brushes.White:UI.Muted;button.Background=day==calendarDay?Brushes.White:DayEvents(day).Any()?UI.Brush("#2BFFFFFF"):Brushes.Transparent;UI.Named(button,day.ToString("dddd, MMMM d, yyyy"));Grid.SetColumn(button,i%7);Grid.SetRow(button,1+i/7);grid.Children.Add(button);
+            DateTime day=new(ticks);var button=UI.Button(day.Day.ToString(),()=>{calendarDay=day;calendarMonth=new(day.Year,day.Month,1);/* MOD: month view stays open */RefreshTools();});button.FontSize=10;button.MinHeight=0;button.Padding=new(0);button.Margin=new(1);button.Tag=new CornerRadius(7);button.Foreground=day==calendarDay?Brushes.Black:day.Month==calendarMonth.Month?Brushes.White:UI.Muted;button.Background=day==calendarDay?Brushes.White:DayEvents(day).Any()?UI.Brush("#2BFFFFFF"):Brushes.Transparent;UI.Named(button,day.ToString("dddd, MMMM d, yyyy"));Grid.SetColumn(button,i%7);Grid.SetRow(button,1+i/7);grid.Children.Add(button);
         }
         panel.Children.Add(grid);if(!calendarMonthExpanded)panel.Children.Add(CalendarWeek());
         var events=DayEvents(calendarDay).ToArray();if(events.Length==0)panel.Children.Add(UI.Text("No events for this day.",12,UI.Muted));
@@ -120,7 +120,7 @@ public sealed partial class OverlayWindow
     private IEnumerable<CalendarEvent> DayEvents(DateTime day)
     {
         DateTime localStart=DateTime.SpecifyKind(day.Date,DateTimeKind.Unspecified);
-        return app.Calendar.Events.Concat(ModGoogleCalendar.Events) /* MOD: Google Calendar */.Where(e=>e.Start.LocalDateTime.Date<=localStart && e.End.LocalDateTime>localStart).OrderBy(e=>e.Start);
+        return app.Calendar.Events.Concat(ModGoogleCalendar.Events).Concat(ModCalendarExtras.SeriesOn(localStart)) /* MOD: Google Calendar + repeats */.Where(e=>e.Start.LocalDateTime.Date<=localStart && e.End.LocalDateTime>localStart).OrderBy(e=>e.Start);
     }
     internal static DateTimeOffset EventTime(string date,string time,TimeZoneInfo zone)
     {
