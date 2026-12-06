@@ -3,8 +3,8 @@
 // dragged left, losing functions and changing structure at each step:
 //   full    ≥245px  upstream calendar (toolbar, week strip, agenda); "Today" hides <285
 //   compact ≥165px  short month header + add, mini week strip, slim agenda rows
-//   day     ≥112px  weekday, big date, month, next few events
-//   icon    <112px  calendar-icon tile: weekday, big date, event dots
+//   day     <165px  weekday, big date, month, next few events; below ~105px the
+//                   weekday and month switch to short forms so it can shrink further
 // Stages crossfade; a little hysteresis stops flicker on a boundary.
 // ─────────────────────────────────────────────────────────────────────────────
 using System;
@@ -18,7 +18,7 @@ namespace NabyScape;
 
 public sealed partial class OverlayWindow
 {
-    private static readonly double[] CalendarStageWidths = { 245, 165, 112 };
+    private static readonly double[] CalendarStageWidths = { 245, 165 };
     private const string CalendarAccent = "#99A6C3"; // NabyScape's calendar rail blue-grey
 
     private static int CalendarStageFor(double width)
@@ -30,7 +30,7 @@ public sealed partial class OverlayWindow
 
     private FrameworkElement CondensingCalendar(StackPanel full)
     {
-        var views = new FrameworkElement[] { full, CompactCalendar(), DayCalendar(), IconCalendar() };
+        var views = new FrameworkElement[] { full, CompactCalendar(), DayCalendar() };
         var host = new Grid { ClipToBounds = false };
         foreach (var view in views) { view.Visibility = Visibility.Collapsed; view.VerticalAlignment = VerticalAlignment.Top; host.Children.Add(view); }
         int stage = -1;
@@ -157,35 +157,13 @@ public sealed partial class OverlayWindow
             view.Children.Add(time); view.Children.Add(name);
         }
         if (events.Length > 3) view.Children.Add(UI.Text($"+{events.Length - 3} more", 10, UI.Muted));
-        return view;
-    }
-
-    // ── icon ───────────────────────────────────────────────────────────────────
-    private FrameworkElement IconCalendar()
-    {
-        var events = DayEvents(calendarDay).ToArray();
-        var tile = new Border
+        // Narrowest widths: short weekday and month so nothing is cut off.
+        view.SizeChanged += (_, e) =>
         {
-            CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1), Padding = new Thickness(0, 9, 0, 10),
-            HorizontalAlignment = HorizontalAlignment.Stretch, MaxWidth = 96, MinWidth = 72, Margin = new Thickness(0, 2, 0, 0),
-            ToolTip = calendarDay.ToString("D") + (events.Length == 0 ? " · no events" : $" · {events.Length} event{(events.Length == 1 ? "" : "s")}")
+            bool tight = e.NewSize.Width < 105;
+            weekday.Text = (tight ? calendarDay.ToString("ddd") : calendarDay.ToString("dddd")).ToUpperInvariant();
+            month.Text = tight ? calendarDay.ToString("MMM yyyy") : calendarDay.ToString("MMMM yyyy");
         };
-        tile.SetResourceReference(Border.BackgroundProperty, "ControlFill");
-        tile.SetResourceReference(Border.BorderBrushProperty, "ControlBorder");
-        var content = new StackPanel();
-        var weekday = UI.Text(calendarDay.ToString("ddd").ToUpperInvariant(), 10, UI.Brush(CalendarAccent));
-        weekday.FontWeight = FontWeights.SemiBold; weekday.HorizontalAlignment = HorizontalAlignment.Center;
-        content.Children.Add(weekday);
-        var number = UI.Text(calendarDay.Day.ToString(), 38); number.FontWeight = FontWeights.Light; number.HorizontalAlignment = HorizontalAlignment.Center; number.Margin = new Thickness(0, -3, 0, -1);
-        content.Children.Add(number);
-        var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Height = 5 };
-        for (int i = 0; i < Math.Min(3, events.Length); i++)
-            dots.Children.Add(new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Background = UI.Brush(CalendarAccent), Margin = new Thickness(2, 0, 2, 0) });
-        content.Children.Add(dots);
-        tile.Child = content;
-        // Tapping the tile jumps back to today.
-        var button = UI.Button("Calendar · " + calendarDay.ToString("D"), () => SelectCalendarDay(DateTime.Today));
-        button.Content = tile; button.Background = Brushes.Transparent; button.BorderThickness = new Thickness(0); button.Padding = new Thickness(0); button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        return button;
+        return view;
     }
 }

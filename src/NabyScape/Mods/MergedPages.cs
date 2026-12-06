@@ -388,7 +388,7 @@ public sealed partial class OverlayWindow
                 foreach (var empty in rows.Children.OfType<TextBlock>()) { empty.TextWrapping = TextWrapping.Wrap; empty.Margin = new Thickness(4, 10, 0, 10); }
         }
         foreach (var composer in tasks.Children.OfType<Border>()) composer.Margin = new Thickness(0, 8, 0, 0);
-        toolsContent.Children.Add(ModSplit("calendar", CondensingCalendar(calendar), tasks, 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 84, 110)); // see CondensedCalendar.cs
+        toolsContent.Children.Add(ModSplit("calendar", CondensingCalendar(calendar), tasks, 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 70, 110)); // see CondensedCalendar.cs
     }
 
     // The upstream editor is one long column and its Save / Cancel buttons fall below
