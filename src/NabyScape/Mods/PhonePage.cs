@@ -18,6 +18,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -85,9 +86,17 @@ internal static class ModPhone
     // ── start / stop ──
     public static bool Finding { get; private set; }
 
-    public static async void Start(Rect bounds)
+    private static DateTime startedAt;
+    private static Rect startBounds;
+    private static int retries;
+
+    public static async void Start(Rect bounds) => await StartAsync(bounds, false);
+
+    private static async Task StartAsync(Rect bounds, bool retry)
     {
         if (Running || Finding) return;
+        if (!retry) retries = 0;
+        startedAt = DateTime.Now; startBounds = bounds;
         Problem = ""; Device = ""; Window = IntPtr.Zero; Shown = false;
         lock (logLock) log.Clear();
         if (Exe is not string exe) { Problem = "scrcpy isn't installed."; Changed?.Invoke(); return; }
@@ -126,9 +135,17 @@ internal static class ModPhone
             {
                 if (!ReferenceEquals(process, started)) return;
                 Window = IntPtr.Zero; Shown = false;
-                if (Problem.Length == 0 && started.ExitCode != 0) Problem = Explain() ?? "scrcpy stopped (code " + started.ExitCode + ").";
                 if (started.ExitCode != 0)   // keep scrcpy's own output for troubleshooting
                     try { lock (logLock) File.WriteAllLines(Path.Combine(Path.GetDirectoryName(OptionsPath)!, "mod-phone-last.log"), log.Prepend(info.Arguments).Append("exit " + started.ExitCode)); } catch { }
+                // scrcpy sometimes crashes (a Windows exception code, not an error exit) just as
+                // the video starts; start it again quietly a couple of times before giving up.
+                if (started.ExitCode < 0 && retries < 2 && DateTime.Now - startedAt < TimeSpan.FromSeconds(20))
+                {
+                    retries++; process = null; Changed?.Invoke();
+                    _ = StartAsync(startBounds, true);
+                    return;
+                }
+                if (Problem.Length == 0 && started.ExitCode != 0) Problem = Explain() ?? "scrcpy stopped (code " + started.ExitCode + ").";
                 Changed?.Invoke();
             }));
             started.BeginOutputReadLine(); started.BeginErrorReadLine();
@@ -290,10 +307,79 @@ internal static class ModPhone
         else if (Shown) { ShowWindow(Window, 0); Shown = false; }
     }
 
+    // The whole hanging frame (device pixels) while it is shown.
+    public static Rect Frame { get; set; } = Rect.Empty;
+
     public static bool PointerOnPhone()
     {
-        if (!Shown || Window == IntPtr.Zero || !GetCursorPos(out var p) || !GetWindowRect(Window, out var r)) return false;
-        return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+        if (!Shown || Window == IntPtr.Zero || !GetCursorPos(out var p)) return false;
+        if (!Frame.IsEmpty && Frame.Contains(p.X, p.Y)) return true;
+        return GetWindowRect(Window, out var r) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+    }
+
+    // Keeps the frame window directly beneath the mirror in the topmost band.
+    public static void PlaceFrame(IntPtr frame, Rect r)
+    {
+        const uint SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+        SetWindowPos(frame, Window != IntPtr.Zero ? Window : new IntPtr(-1), (int)r.X, (int)r.Y, (int)r.Width, (int)r.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+    public static void Style(IntPtr hwnd)
+    {
+        const int GWL_EXSTYLE = -20; const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_APPWINDOW = 0x40000;
+        long style = GetWindowLong(hwnd, GWL_EXSTYLE).ToInt64();
+        SetWindowLong(hwnd, GWL_EXSTYLE, new IntPtr((style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW));
+    }
+}
+
+// The bezel the phone hangs in: a strap from the island's bottom edge into a
+// rounded frame around the mirror, painted in the island's own colour.
+internal sealed class ModPhoneFrame : Window
+{
+    public const double Neck = 16, Bezel = 9, Overlap = 2;   // DIPs
+    private readonly System.Windows.Shapes.Path shape = new();
+
+    public ModPhoneFrame()
+    {
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false; ShowActivated = false; Topmost = true; Focusable = false; Title = "NabyScape Phone Frame";
+        Width = 10; Height = 10; Left = -10000; Top = -10000;
+        Content = shape;
+        SourceInitialized += (_, _) => ModPhone.Style(new WindowInteropHelper(this).Handle);
+        SizeChanged += (_, _) => Redraw();
+    }
+
+    public IntPtr Handle => new WindowInteropHelper(this).EnsureHandle();
+
+    public void Paint(Brush fill)
+    {
+        var color = fill is SolidColorBrush solid ? solid.Color : Colors.Black;
+        color.A = 255;   // a see-through bezel would show the overlap with the island
+        if (shape.Fill is not SolidColorBrush current || current.Color != color) { var brush = new SolidColorBrush(color); brush.Freeze(); shape.Fill = brush; }
+    }
+
+    private void Redraw()
+    {
+        double w = ActualWidth, h = ActualHeight;
+        if (w < 40 || h < 60) return;
+        double frameTop = Overlap + Neck, radius = Bezel + 12;
+        var body = new RectangleGeometry(new Rect(0, frameTop, w, h - frameTop), radius, radius);
+        double cx = w / 2, hw = Math.Min(w * 0.2, 64), f = 7, b = frameTop + 1;
+        var strap = new StreamGeometry();
+        using (var c = strap.Open())
+        {
+            var arc = new Size(f, f);
+            c.BeginFigure(new Point(cx - hw - f, 0), true, true);
+            c.LineTo(new Point(cx + hw + f, 0), true, false);
+            c.ArcTo(new Point(cx + hw, f), arc, 0, false, SweepDirection.Counterclockwise, true, false);
+            c.LineTo(new Point(cx + hw, b - f), true, false);
+            c.ArcTo(new Point(cx + hw + f, b), arc, 0, false, SweepDirection.Counterclockwise, true, false);
+            c.LineTo(new Point(cx - hw - f, b), true, false);
+            c.ArcTo(new Point(cx - hw, b - f), arc, 0, false, SweepDirection.Counterclockwise, true, false);
+            c.LineTo(new Point(cx - hw, f), true, false);
+            c.ArcTo(new Point(cx - hw - f, 0), arc, 0, false, SweepDirection.Counterclockwise, true, false);
+        }
+        strap.Freeze();
+        shape.Data = new CombinedGeometry(GeometryCombineMode.Union, body, strap);
     }
 }
 
@@ -324,25 +410,52 @@ public sealed partial class OverlayWindow
         var source = PresentationSource.FromVisual(this);
         double scale = source?.CompositionTarget?.TransformToDevice.M22 ?? 1;
         var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)bottom.X, (int)bottom.Y)).WorkingArea;
-        double gap = 10 * scale;
-        double height = Math.Min(screen.Bottom - bottom.Y - gap * 2, 900 * scale);
+        double neck = ModPhoneFrame.Neck * scale, bezel = ModPhoneFrame.Bezel * scale, overlap = ModPhoneFrame.Overlap * scale;
+        double top = Math.Round(bottom.Y + neck + bezel);
+        double height = Math.Min(screen.Bottom - top - bezel - 8 * scale, 900 * scale);
         if (height < 200 * scale) return null;
         double width = Math.Round(height * ModPhone.Ratio);
-        return new Rect(Math.Round(bottom.X - width / 2), Math.Round(bottom.Y + gap), width, Math.Round(height));
+        var phone = new Rect(Math.Round(bottom.X - width / 2), top, width, Math.Round(height));
+        double frameTop = Math.Round(bottom.Y - overlap), b = Math.Round(bezel);
+        modPhoneFrameRect = new Rect(phone.X - b, frameTop, phone.Width + 2 * b, phone.Bottom + b - frameTop);
+        return phone;
     }
 
     private void ModPhoneTick()
     {
         bool want = expanded && activePage == "phone" && modPhoneWanted;
         var bounds = want ? ModPhoneBounds() : null;
-        if (!ModPhone.Running) { modPhoneHiddenSince = null; return; }
+        if (!ModPhone.Running) { modPhoneHiddenSince = null; ModPhoneFrameTick(false); return; }
         ModPhone.Place(bounds);
+        ModPhoneFrameTick(bounds != null && ModPhone.Shown);
         if (bounds != null) modPhoneHiddenSince = null;
         else
         {
             modPhoneHiddenSince ??= DateTime.Now;
             if (DateTime.Now - modPhoneHiddenSince > TimeSpan.FromSeconds(90)) { ModPhone.Stop(); modPhoneHiddenSince = null; }
         }
+    }
+
+    private ModPhoneFrame? modPhoneFrame;
+    private Rect modPhoneFrameRect, modPhoneFramePlaced = Rect.Empty;
+
+    private void ModPhoneFrameTick(bool show)
+    {
+        if (!show)
+        {
+            if (modPhoneFrame?.IsVisible == true) modPhoneFrame.Hide();
+            modPhoneFramePlaced = Rect.Empty; ModPhone.Frame = Rect.Empty;
+            return;
+        }
+        modPhoneFrame ??= new ModPhoneFrame();
+        modPhoneFrame.Paint(OpenFill);
+        if (!modPhoneFrame.IsVisible) { modPhoneFrame.Show(); modPhoneFramePlaced = Rect.Empty; }
+        if (modPhoneFramePlaced != modPhoneFrameRect)
+        {
+            ModPhone.PlaceFrame(modPhoneFrame.Handle, modPhoneFrameRect);
+            modPhoneFramePlaced = modPhoneFrameRect;
+        }
+        ModPhone.Frame = modPhoneFrameRect;
     }
 
     private void ModPhoneEnsureTimer()
