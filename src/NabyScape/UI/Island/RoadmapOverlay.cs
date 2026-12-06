@@ -120,7 +120,7 @@ public sealed partial class OverlayWindow
     private IEnumerable<CalendarEvent> DayEvents(DateTime day)
     {
         DateTime localStart=DateTime.SpecifyKind(day.Date,DateTimeKind.Unspecified);
-        return app.Calendar.Events.Where(e=>e.Start.LocalDateTime.Date<=localStart && e.End.LocalDateTime>localStart).OrderBy(e=>e.Start);
+        return app.Calendar.Events.Concat(ModGoogleCalendar.Events) /* MOD: Google Calendar */.Where(e=>e.Start.LocalDateTime.Date<=localStart && e.End.LocalDateTime>localStart).OrderBy(e=>e.Start);
     }
     internal static DateTimeOffset EventTime(string date,string time,TimeZoneInfo zone)
     {

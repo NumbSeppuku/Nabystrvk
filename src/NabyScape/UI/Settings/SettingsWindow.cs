@@ -255,6 +255,7 @@ public sealed partial class SettingsWindow : Window
         page.Children.Add(Section("Stopwatch",new StopwatchView(app),UI.Caption("Count elapsed time with Start, Pause, Resume and Reset. Sleep is counted, and the session survives restart. Tab to a button and press Space or Enter. Enable Stopwatch above to show it in Focus.",11,UI.Muted)));
         HoverPageSettings();
         page.Children.Add(Section("Clipboard history",Check("Save text & image history locally",s.ClipboardHistory,v=>s.ClipboardHistory=v),UI.Caption("Off by default. Capture starts only when enabled. Turning it off clears saved history and images. Pause and pin items in Tools → Clipboard.",12,UI.Muted)));
+        GoogleCalendarSettings(); // MOD: Google Calendar sync
     }
     private void Move<T>(System.Collections.Generic.List<T> list,int index,int delta)
     {int to=index+delta;if(to<0 || to>=list.Count)return;(list[index],list[to])=(list[to],list[index]);Save();Navigate(current);}

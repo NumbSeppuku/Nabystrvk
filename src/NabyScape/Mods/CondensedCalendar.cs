@@ -136,7 +136,7 @@ public sealed partial class OverlayWindow
             DockPanel.SetDock(rail, Dock.Left); row.Children.Add(rail);
             var labels = new StackPanel();
             var name = UI.Text(item.Title, 11); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; labels.Children.Add(name);
-            var time = UI.Text(item.Start.ToLocalTime().ToString("HH:mm") + " – " + item.End.ToLocalTime().ToString("HH:mm"), 9.5, UI.Muted); time.Margin = new Thickness(0, 2, 0, 0); labels.Children.Add(time);
+            var time = UI.Text(ModEventTimes(item), 9.5, UI.Muted); time.Margin = new Thickness(0, 2, 0, 0); labels.Children.Add(time);
             row.Children.Add(labels); row.ToolTip = item.Title;
             view.Children.Add(row);
         }
@@ -171,7 +171,7 @@ public sealed partial class OverlayWindow
         if (events.Length == 0) view.Children.Add(UI.Text("No events", 11, UI.Muted));
         foreach (var item in events.Take(3))
         {
-            var time = UI.Text(item.Start.ToLocalTime().ToString("HH:mm"), 9.5, UI.Brush(CalendarAccent));
+            var time = UI.Text(ModEventStart(item), 9.5, UI.Brush(CalendarAccent));
             var name = UI.Text(item.Title, 11); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; name.Margin = new Thickness(0, 1, 0, 8); name.ToolTip = item.Title;
             view.Children.Add(time); view.Children.Add(name);
         }

@@ -124,7 +124,7 @@ public sealed partial class OverlayWindow
     private void InitializeUtilities()
     {
         noteSave.Tick+=(_,_)=>FlushNotes();app.Productivity.Changed+=ProductivityChanged;
-        app.Calendar.Changed+=CalendarChanged;app.Awake.Changed+=AwakeChanged;
+        app.Calendar.Changed+=CalendarChanged;ModStartGoogleCalendar(); /* MOD: Google Calendar */app.Awake.Changed+=AwakeChanged;
         InitializeFileDrop();
     }
 
