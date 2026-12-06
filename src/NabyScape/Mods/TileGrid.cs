@@ -60,10 +60,12 @@ public sealed partial class OverlayWindow
 
     private string TileFile => IOPath.Combine(app.Store.DirectoryPath, "mod-tiles.txt");
     private static Brush TileInk => UI.Brush(ThemeInk.IsLight ? "#1D1F24" : "#F2F3F5");
-    private static Brush TileFill => UI.Brush(ThemeInk.IsLight ? "#10000000" : "#17FFFFFF");
-    private static Brush TileTrack => UI.Brush(ThemeInk.IsLight ? "#1C000000" : "#26FFFFFF");
-    private static readonly Brush TileAccent = UI.Brush("#8C8FFF");
-    private static readonly Brush TileTeal = UI.Brush("#3DD6C6");
+    // NabyScape's own palette: white instrument on a #343840 track (ProgressRing), warm
+    // #DCC7AE for focus, #99A6C3 blue-grey for secondary marks (calendar rails/dots).
+    private static Brush TileTrack => UI.Brush(ThemeInk.IsLight ? "#D5D8DE" : "#343840");
+    private static Brush TileAccent => UI.Brush(ThemeInk.IsLight ? "#1D1D1F" : "#FFFFFF");
+    private static readonly Brush TileWarm = UI.Brush("#DCC7AE");
+    private static readonly Brush TileSecondary = UI.Brush("#99A6C3");
     private static readonly FontFamily TileGlyphs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     // ── persistence ────────────────────────────────────────────────────────────
@@ -217,7 +219,8 @@ public sealed partial class OverlayWindow
     {
         var kind = TileCatalog.First(k => k.Id == slot.Id);
         var (content, click) = TileContent(slot.Id, slot.W, slot.H);
-        var frame = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(4), Padding = new Thickness(10), Background = TileFill, Child = content };
+        var frame = new Border { CornerRadius = new CornerRadius(14), Margin = new Thickness(4), Padding = new Thickness(10), BorderThickness = new Thickness(1), Child = content };
+        frame.SetResourceReference(Border.BackgroundProperty, "ControlFill"); frame.SetResourceReference(Border.BorderBrushProperty, "ControlBorder");
         frame.ToolTip = Localization.Text(kind.Name);
         if (click != null && !tileEditing)
         {
@@ -279,28 +282,38 @@ public sealed partial class OverlayWindow
             }
             case "system":
             {
-                var (cpu, setCpu, cpuText) = TileRing(TileTeal);
-                var cpuLabel = UI.Text("CPU", 10, UI.Muted); cpuLabel.HorizontalAlignment = HorizontalAlignment.Center;
-                var cpuBox = new StackPanel(); cpuBox.Children.Add(Fit(cpu)); cpuBox.Children.Add(cpuLabel);
-                FrameworkElement view = cpuBox;
-                Action<double>? setRam = null; TextBlock? ramText = null;
+                // One instrument: outer arc = CPU, inner arc = RAM.
+                var host = new Grid { Width = 100, Height = 100 };
+                var setCpu = TileArc(host, 0, TileAccent, 6);
+                var setRam = TileArc(host, 11, TileSecondary, 6);
+                var cpuText = UI.Text("", 19, TileInk); cpuText.FontWeight = FontWeights.SemiBold; cpuText.HorizontalAlignment = HorizontalAlignment.Center;
+                var ramText = UI.Text("", 10, TileSecondary); ramText.HorizontalAlignment = HorizontalAlignment.Center;
+                var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; center.Children.Add(cpuText); center.Children.Add(ramText);
+                host.Children.Add(center);
+                FrameworkElement view = Fit(host);
+                TextBlock? cpuLine = null, ramLine = null;
                 if (wide)
                 {
-                    var (ram, set, text) = TileRing(TileAccent); setRam = set; ramText = text;
-                    var ramLabel = UI.Text("RAM", 10, UI.Muted); ramLabel.HorizontalAlignment = HorizontalAlignment.Center;
-                    var ramBox = new StackPanel(); ramBox.Children.Add(Fit(ram)); ramBox.Children.Add(ramLabel);
-                    var both = new UniformGrid { Columns = 2 }; both.Children.Add(cpuBox); both.Children.Add(ramBox); view = both;
+                    center.Visibility = Visibility.Collapsed;
+                    var box = Fit(host); box.Width = box.Height = 58; box.Margin = new Thickness(0, 0, 12, 0);
+                    cpuLine = UI.Text("", 12, TileInk); cpuLine.FontWeight = FontWeights.SemiBold;
+                    ramLine = UI.Text("", 11, TileSecondary);
+                    var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; lines.Children.Add(cpuLine); lines.Children.Add(ramLine);
+                    var row = new DockPanel { VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(box, Dock.Left); row.Children.Add(box); row.Children.Add(lines);
+                    view = row;
                 }
                 tileUpdaters.Add(() =>
                 {
-                    setCpu(tileUsage.cpu / 100); cpuText.Text = $"{tileUsage.cpu:0}%";
-                    if (setRam != null && ramText != null && tileUsage.total > 0) { setRam(tileUsage.used / tileUsage.total); ramText.Text = $"{100 * tileUsage.used / tileUsage.total:0}%"; }
+                    double ram = tileUsage.total > 0 ? tileUsage.used / tileUsage.total : 0;
+                    setCpu(tileUsage.cpu / 100); setRam(ram);
+                    cpuText.Text = $"{tileUsage.cpu:0}%"; ramText.Text = $"RAM {100 * ram:0}%";
+                    if (cpuLine != null && ramLine != null) { cpuLine.Text = $"CPU  {tileUsage.cpu:0}%"; ramLine.Text = $"RAM  {tileUsage.used:0.0} / {tileUsage.total:0.0} GB"; }
                 });
                 return (view, null);
             }
             case "date":
             {
-                var day = UI.Text("", 11, UI.Brush("#FF6B6B")); day.FontWeight = FontWeights.Bold; day.HorizontalAlignment = HorizontalAlignment.Center;
+                var day = UI.Text("", 11, UI.Muted); day.FontWeight = FontWeights.SemiBold; day.HorizontalAlignment = HorizontalAlignment.Center;
                 var number = UI.Text("", 30, TileInk); number.FontWeight = FontWeights.SemiBold; number.HorizontalAlignment = HorizontalAlignment.Center;
                 var month = UI.Text("", 11, UI.Muted); month.HorizontalAlignment = HorizontalAlignment.Center; month.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
                 var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; stack.Children.Add(day); stack.Children.Add(number); stack.Children.Add(month);
@@ -315,7 +328,7 @@ public sealed partial class OverlayWindow
                 {
                     var a = app.Awake; bool on = a?.Active == true;
                     sub.Text = !on ? "Off" : a!.Until is DateTimeOffset until ? "Until " + until.ToLocalTime().ToString("HH:mm") : "Always";
-                    glyph.Foreground = on ? TileAccent : TileInk;
+                    glyph.Foreground = on ? TileWarm : TileInk;
                 });
                 return (view, () =>
                 {
@@ -489,23 +502,29 @@ public sealed partial class OverlayWindow
 
     private static (Grid Ring, Action<double> Set, TextBlock Center) TileRing(Brush color, double fontSize = 22)
     {
-        const double size = 100, thick = 8;
-        var host = new Grid { Width = size, Height = size };
-        host.Children.Add(new Ellipse { Stroke = TileTrack, StrokeThickness = thick, Margin = new Thickness(thick / 2) });
-        var arc = new ShapePath { Stroke = color, StrokeThickness = thick, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-        host.Children.Add(arc);
+        var host = new Grid { Width = 100, Height = 100 };
+        var set = TileArc(host, 0, color, 6);
         var center = UI.Text("", fontSize, TileInk); center.FontWeight = FontWeights.SemiBold; center.HorizontalAlignment = HorizontalAlignment.Center;
         host.Children.Add(center);
-        void Set(double value)
+        return (host, set, center);
+    }
+
+    // Adds a track + progress arc to a 100×100 grid, inset from the edge; returns the setter.
+    private static Action<double> TileArc(Grid host, double inset, Brush color, double thick)
+    {
+        const double size = 100;
+        host.Children.Add(new Ellipse { Stroke = TileTrack, StrokeThickness = thick, Margin = new Thickness(inset + thick / 2) });
+        var arc = new ShapePath { Stroke = color, StrokeThickness = thick, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        host.Children.Add(arc);
+        return value =>
         {
             value = Math.Clamp(value, 0, .9999);
             if (value < .002) { arc.Data = null; return; }
-            double r = (size - thick) / 2, c = size / 2, angle = value * 2 * Math.PI;
+            double r = size / 2 - inset - thick / 2, c = size / 2, angle = value * 2 * Math.PI;
             var figure = new PathFigure { StartPoint = new Point(c, c - r) };
             figure.Segments.Add(new ArcSegment(new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle)), new Size(r, r), 0, value > .5, SweepDirection.Clockwise, true));
             arc.Data = new PathGeometry(new[] { figure });
-        }
-        return (host, Set, center);
+        };
     }
 
     private static FrameworkElement RingWithText(Grid ring, bool wide, TextBlock title, TextBlock sub)
@@ -521,7 +540,7 @@ public sealed partial class OverlayWindow
 
     private static StackPanel TileHeader(string glyph, string text)
     {
-        var icon = new TextBlock { Text = glyph, FontFamily = TileGlyphs, FontSize = 13, Foreground = TileAccent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        var icon = new TextBlock { Text = glyph, FontFamily = TileGlyphs, FontSize = 13, Foreground = UI.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
         var label = UI.Text(text, 12, TileInk); label.FontWeight = FontWeights.SemiBold;
         var row = new StackPanel { Orientation = Orientation.Horizontal }; row.Children.Add(icon); row.Children.Add(label);
         return row;

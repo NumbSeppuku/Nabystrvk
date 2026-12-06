@@ -158,7 +158,7 @@ public sealed partial class OverlayWindow
         }
         else if(toolsMode=="power")toolsContent.Children.Add(new PowerPlanView());
         else if(toolsMode=="weather")toolsContent.Children.Add(BuildWeatherPage());
-        else if(toolsMode=="calendar")BuildCalendar(toolsContent);
+        else if(toolsMode=="calendar"){BuildCalendar(toolsContent);AppendAgendaTasks();} // MOD: tasks share the calendar page
         else if(toolsMode=="awake")BuildAwake(toolsContent);
         else if(toolsMode=="links")BuildCleanLinks(toolsContent);
         else
