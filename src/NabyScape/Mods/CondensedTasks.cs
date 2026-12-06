@@ -2,12 +2,14 @@
 // MOD: the tasks column on "Calendar & tasks" condenses as the splitter is
 // dragged right (same crossfading stage host as the calendar):
 //   full    ≥125px  upstream tasks list (rows polished: one line + fade, hover-only ×)
-//   compact ≥92px   "Tasks" + open-count badge, + toggles an inline composer,
-//                   slim rows, finished tasks folded into "N done"
-//   ring    ≥60px   segmented ring (one arc per task), next task underneath;
-//                   click the ring to complete the next task
+//   compact ≥92px   "Tasks" + open-count badge, slim rows, finished tasks folded
+//                   into "N done", add box kept at the bottom
+//   ring    ≥60px   segmented ring (one arc per task, hover an arc for its name,
+//                   click it for details); click the centre to complete the next
+//                   task
 //   bar     <60px   vertical progress bar with count; click to complete next
-// Text never wraps: long titles fade out at the right edge instead.
+// Text never wraps: long titles fade out at the right edge instead. Rows show a
+// details button (TaskDetails.cs) and × only on hover.
 // ─────────────────────────────────────────────────────────────────────────────
 using System;
 using System.Globalization;
@@ -26,12 +28,13 @@ namespace NabyScape;
 public sealed partial class OverlayWindow
 {
     private static readonly double[] TaskStageWidths = { 125, 92, 60 };
-    private static bool modTasksShowDone, modTaskComposerOpen, modFocusComposer;
+    private static bool modTasksShowDone, modFocusComposer;
     private static Brush ModRowCover => UI.Brush(ThemeInk.IsLight ? "#F2F2F3F5" : "#F2141518");
 
     private FrameworkElement CondensingTasks(StackPanel full)
     {
-        foreach (var list in full.Children.OfType<ScrollViewer>().Select(v => v.Content).OfType<StackPanel>()) ModPolishTaskRows(list);
+        var tasks = app.Productivity.Tasks.ToArray();
+        foreach (var list in full.Children.OfType<ScrollViewer>().Select(v => v.Content).OfType<StackPanel>()) ModPolishTaskRows(list, tasks);
         var host = ModStages(new[] { full, CompactTasks(), RingTasks(), BarTasks() }, TaskStageWidths);
         host.VerticalAlignment = VerticalAlignment.Stretch; host.Tag = "stretch";
         return host;
@@ -59,7 +62,7 @@ public sealed partial class OverlayWindow
     }
 
     // The button takes no space and is invisible until its row is hovered.
-    private static void ModHoverOnly(Button button, FrameworkElement owner)
+    private static void ModHoverOnly(FrameworkElement button, FrameworkElement owner)
     {
         button.Visibility = Visibility.Hidden;
         owner.MouseEnter += (_, _) => { button.Visibility = Visibility.Visible; Motion.Fade(button, 1, 120); };
@@ -68,10 +71,12 @@ public sealed partial class OverlayWindow
     }
 
     // Upstream rows dock the × on the right, reserving its width. Overlay it instead.
-    private static void ModPolishTaskRows(StackPanel list)
+    private void ModPolishTaskRows(StackPanel list, TaskItem[] tasks)
     {
+        int index = 0;
         foreach (var frame in list.Children.OfType<Border>().ToList())
         {
+            var task = index < tasks.Length ? tasks[index++] : null;
             if (frame.Child is not DockPanel row) continue;
             var remove = row.Children.OfType<Button>().FirstOrDefault();
             var check = row.Children.OfType<CheckBox>().FirstOrDefault();
@@ -80,14 +85,29 @@ public sealed partial class OverlayWindow
             var overlay = new Grid();
             frame.Child = overlay;
             overlay.Children.Add(row);
-            remove.HorizontalAlignment = HorizontalAlignment.Right; remove.VerticalAlignment = VerticalAlignment.Center; remove.Margin = new Thickness(0);
-            remove.Background = ModRowCover;
-            overlay.Children.Add(remove);
-            ModHoverOnly(remove, frame);
+            if (task != null) ModRowActions(frame, overlay, remove, task);
+            else { remove.HorizontalAlignment = HorizontalAlignment.Right; remove.VerticalAlignment = VerticalAlignment.Center; remove.Background = ModRowCover; overlay.Children.Add(remove); ModHoverOnly(remove, frame); }
             ModFadeOverflow(label);
             row.SizeChanged += (_, _) => label.MaxWidth = Math.Max(40, row.ActualWidth - 34); // runs after upstream's -66
         }
         foreach (var empty in list.Children.OfType<TextBlock>()) ModFadeOverflow(empty);
+    }
+
+    // Hover-only [details][×] cluster over the row's right edge; a small dot marks
+    // tasks that have details, without taking any layout space.
+    private void ModRowActions(FrameworkElement frame, Grid overlay, Button remove, TaskItem task)
+    {
+        var details = Icons.Button("notes", "Details for " + task.Text, () => OpenTaskDetails(task, frame), false, 24);
+        details.Background = Brushes.Transparent; details.Margin = new Thickness(0); details.ToolTip = "Details";
+        remove.Background = Brushes.Transparent; remove.Margin = new Thickness(0);
+        if (remove.Parent is Panel old) old.Children.Remove(remove);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Background = ModRowCover };
+        actions.Children.Add(details); actions.Children.Add(remove);
+        var dot = new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Background = UI.Brush(CalendarAccent), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false, Visibility = ModHasTaskDetails(task.Id) ? Visibility.Visible : Visibility.Collapsed, ToolTip = "Has details" };
+        overlay.Children.Add(dot);
+        overlay.Children.Add(actions);
+        ModHoverOnly(actions, frame);
+        frame.MouseRightButtonUp += (_, e) => { OpenTaskDetails(task, frame); e.Handled = true; };
     }
 
     private static void ModLater(double milliseconds, Action action)
@@ -117,10 +137,6 @@ public sealed partial class OverlayWindow
         var view = new StackPanel();
 
         var header = new DockPanel { LastChildFill = true, MinHeight = 30, Margin = new Thickness(0, 0, 0, 4) };
-        var add = UI.Button("Add task", () => { modTaskComposerOpen = !modTaskComposerOpen; modFocusComposer = modTaskComposerOpen; RefreshTools(); });
-        ModIconButton(add, modTaskComposerOpen ? "x" : "plus", modTaskComposerOpen ? "Close" : "Add task");
-        add.Width = add.MinHeight = add.Height = 24; add.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(add, Dock.Right); header.Children.Add(add);
         var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var heading = UI.Heading("Tasks", 15); heading.VerticalAlignment = VerticalAlignment.Center; title.Children.Add(heading);
         if (open > 0)
@@ -128,14 +144,12 @@ public sealed partial class OverlayWindow
         header.Children.Add(title);
         view.Children.Add(header);
 
-        if (modTaskComposerOpen) view.Children.Add(CompactTaskComposer());
-
         var list = new StackPanel();
         var viewport = UI.Scroll(list); viewport.Tag = "panel-content-scroll";
         viewport.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; viewport.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         viewport.MaxHeight = Math.Clamp((app.Settings.PanelMaxHeight - 190) / app.Settings.PanelScale, 92, 320);
         UI.Named(viewport, "Task list");
-        foreach (var item in tasks.Where(t => !t.Done)) list.Children.Add(CompactTaskRow(item.Text, false, () => p.RemoveTask(item.Id), new(v => item.Done = v)));
+        foreach (var item in tasks.Where(t => !t.Done)) list.Children.Add(CompactTaskRow(item));
         if (done > 0)
         {
             var toggleRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -147,10 +161,11 @@ public sealed partial class OverlayWindow
             toggle.Content = toggleRow; toggle.Background = Brushes.Transparent; toggle.BorderThickness = new Thickness(0); toggle.Padding = new Thickness(4, 2, 4, 2); toggle.MinHeight = 24; toggle.HorizontalAlignment = HorizontalAlignment.Left; toggle.Margin = new Thickness(0, 4, 0, 0);
             list.Children.Add(toggle);
             if (modTasksShowDone)
-                foreach (var item in tasks.Where(t => t.Done)) list.Children.Add(CompactTaskRow(item.Text, true, () => p.RemoveTask(item.Id), new(v => item.Done = v)));
+                foreach (var item in tasks.Where(t => t.Done)) list.Children.Add(CompactTaskRow(item));
         }
-        if (tasks.Length == 0 && !modTaskComposerOpen) { var empty = UI.Text("No tasks yet", 11, UI.Muted); empty.Margin = new Thickness(2, 6, 0, 0); ModFadeOverflow(empty); list.Children.Add(empty); }
+        if (tasks.Length == 0) { var empty = UI.Text("No tasks yet", 11, UI.Muted); empty.Margin = new Thickness(2, 6, 0, 0); ModFadeOverflow(empty); list.Children.Add(empty); }
         view.Children.Add(viewport);
+        view.Children.Add(CompactTaskComposer());
         return view;
     }
 
@@ -170,15 +185,18 @@ public sealed partial class OverlayWindow
                 MutateUtility(() => { if (p.AddTask(text)) taskDraft = ""; else app.Notify("Task limit reached", "Remove a task before adding another. Your draft is still here."); });
                 e.Handled = true;
             }
-            else if (e.Key == Key.Escape) { modTaskComposerOpen = false; RefreshTools(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { input.Clear(); Keyboard.ClearFocus(); e.Handled = true; }
         };
         input.Loaded += (_, _) => { if (modFocusComposer) { modFocusComposer = false; input.Focus(); input.CaretIndex = input.Text.Length; } };
         var grid = new Grid(); grid.Children.Add(input); grid.Children.Add(placeholder);
-        return new Border { Child = grid, Background = UI.Brush("#14161A"), BorderBrush = UI.Brush("#30343B"), BorderThickness = new Thickness(.7), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 2, 0, 6) };
+        return new Border { Child = grid, Background = UI.Brush("#14161A"), BorderBrush = UI.Brush("#30343B"), BorderThickness = new Thickness(.7), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 0) };
     }
 
-    private FrameworkElement CompactTaskRow(string text, bool done, Action remove, ProductivityTaskRef item)
+    private FrameworkElement CompactTaskRow(TaskItem task)
     {
+        string text = task.Text; bool done = task.Done;
+        var p = app.Productivity;
+        ProductivityTaskRef item = new(v => task.Done = v);
         var frame = new Border { CornerRadius = new CornerRadius(7), Background = Brushes.Transparent, Padding = new Thickness(2, 0, 2, 0) };
         var grid = new Grid { MinHeight = 30 };
         frame.Child = grid;
@@ -189,10 +207,8 @@ public sealed partial class OverlayWindow
         // Let the check animate before the list refolds.
         check.Click += (_, _) => { bool now = check.IsChecked == true; ModLater(240, () => ModSetTaskDone(item, now)); };
         grid.Children.Add(check);
-        var x = Icons.Button("x", "Remove task " + text, () => MutateUtility(remove), false, 24);
-        x.HorizontalAlignment = HorizontalAlignment.Right; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new Thickness(0); x.Background = ModRowCover;
-        grid.Children.Add(x);
-        ModHoverOnly(x, frame);
+        var x = Icons.Button("x", "Remove task " + text, () => MutateUtility(() => p.RemoveTask(task.Id)), false, 24);
+        ModRowActions(frame, grid, x, task);
         ModFadeOverflow(label);
         grid.SizeChanged += (_, _) => label.MaxWidth = Math.Max(24, grid.ActualWidth - 30);
         frame.MouseEnter += (_, _) => frame.Background = UI.Brush("#0BFFFFFF");
@@ -228,13 +244,14 @@ public sealed partial class OverlayWindow
         var caption = UI.Text("Tasks", 10, UI.Muted); caption.HorizontalAlignment = HorizontalAlignment.Center; caption.Margin = new Thickness(0, 7, 0, 10);
         view.Children.Add(caption);
 
-        var ring = new Grid { Width = size, Height = size };
+        var ring = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
         Path? nextArc = null;
         if (tasks.Length == 0 || tasks.Length > 12)
         {
             // No tasks, or too many to segment: one continuous track + fill.
             ring.Children.Add(ModArc(size, thick, 0, 360, TileTrack));
             if (tasks.Length > 0 && done > 0) ring.Children.Add(ModArc(size, thick, 0, 360.0 * done / tasks.Length, TileAccent));
+            if (tasks.Length > 0) ring.ToolTip = string.Join("\n", tasks.Select(t => (t.Done ? "✓  " : "○  ") + t.Text));
         }
         else
         {
@@ -243,26 +260,39 @@ public sealed partial class OverlayWindow
             double gap = tasks.Length == 1 ? 0 : Math.Min(16, slot * .3) + capDegrees;
             for (int i = 0; i < tasks.Length; i++)
             {
+                var task = tasks[i];
                 double sweep = tasks.Length == 1 ? 360 : slot - gap;
-                ring.Children.Add(ModArc(size, thick, i * slot + gap / 2, sweep, tasks[i].Done ? TileAccent : TileTrack));
-                if (ReferenceEquals(tasks[i], next)) { nextArc = ModArc(size, thick, i * slot + gap / 2, sweep, TileAccent); nextArc.Opacity = 0; ring.Children.Add(nextArc); }
+                var arc = ModArc(size, thick, i * slot + gap / 2, sweep, task.Done ? TileAccent : TileTrack);
+                // Each arc is its own target: hover for the name, click for details.
+                arc.ToolTip = (task.Done ? "✓  " : "") + task.Text;
+                ToolTipService.SetInitialShowDelay(arc, 150);
+                arc.Cursor = Cursors.Hand;
+                arc.MouseEnter += (_, _) => { arc.StrokeThickness = thick + 2; if (!task.Done) arc.Stroke = UI.Muted; };
+                arc.MouseLeave += (_, _) => { arc.StrokeThickness = thick; arc.Stroke = task.Done ? TileAccent : TileTrack; };
+                arc.MouseLeftButtonUp += (_, e) => { OpenTaskDetails(task, ring); e.Handled = true; };
+                ring.Children.Add(arc);
+                if (ReferenceEquals(task, next)) { nextArc = ModArc(size, thick, i * slot + gap / 2, sweep, TileAccent); nextArc.Opacity = 0; nextArc.IsHitTestVisible = false; ring.Children.Add(nextArc); }
             }
         }
+
+        // Centre: count; clicking it completes the next open task.
         var count = UI.Text(tasks.Length == 0 ? "0" : open == 0 ? "✓" : $"{done}/{tasks.Length}", 12);
         count.HorizontalAlignment = HorizontalAlignment.Center; count.VerticalAlignment = VerticalAlignment.Center;
         Typography.SetNumeralAlignment(count, FontNumeralAlignment.Tabular);
-        ring.Children.Add(count);
-
-        var button = UI.Button(next != null ? "Complete next task: " + next.Text : "Tasks", () =>
+        var centre = UI.Button(next != null ? "Complete next task: " + next.Text : "Tasks", () =>
         {
             if (next == null) return;
             var item = next;
             if (nextArc != null) Motion.Fade(nextArc, 1, 260);
             ModLater(320, () => ModSetTaskDone(new(v => item.Done = v), true));
         });
-        button.Content = ring; button.Background = Brushes.Transparent; button.BorderThickness = new Thickness(0); button.Padding = new Thickness(0); button.HorizontalAlignment = HorizontalAlignment.Center;
-        button.ToolTip = next != null ? "Click to complete: " + next.Text : tasks.Length == 0 ? "No tasks" : "All done";
-        view.Children.Add(button);
+        double inner = size - thick * 2 - 8;
+        centre.Content = count; centre.Width = centre.Height = inner; centre.MinHeight = 0; centre.Padding = new Thickness(0);
+        centre.Background = Brushes.Transparent; centre.BorderThickness = new Thickness(0); centre.Tag = new CornerRadius(inner / 2);
+        centre.HorizontalAlignment = HorizontalAlignment.Center; centre.VerticalAlignment = VerticalAlignment.Center;
+        centre.ToolTip = next != null ? "Click to complete: " + next.Text : tasks.Length == 0 ? "No tasks" : "All done";
+        ring.Children.Add(centre);
+        view.Children.Add(ring);
 
         var title = UI.Text(next?.Text ?? (tasks.Length == 0 ? "No tasks" : "All done"), 10, next != null ? Brushes.White : UI.Muted);
         title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 10, 0, 0);

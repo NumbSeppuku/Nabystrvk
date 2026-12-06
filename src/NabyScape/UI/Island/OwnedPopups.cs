@@ -36,7 +36,7 @@ internal static class OwnedPopupPolicy
 
 public sealed partial class OverlayWindow
 {
-    private bool OwnedPopupOpen=>sessions.IsDropDownOpen || audioMenu?.IsOpen==true || MinimalWidgets.MenuOpen(this) || LyricsSourcesControl.MenuOpen || OwnedPopupPolicy.CaptureOwnedBy(this);
+    private bool OwnedPopupOpen=>sessions.IsDropDownOpen || audioMenu?.IsOpen==true || MinimalWidgets.MenuOpen(this) || LyricsSourcesControl.MenuOpen || OwnedPopupPolicy.CaptureOwnedBy(this) || ModDetailsOpen /* MOD: task details pop-up */;
 }
 
 internal static class OwnedPopupTests
