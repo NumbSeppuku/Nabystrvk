@@ -21,18 +21,22 @@ public sealed partial class OverlayWindow
     private static readonly double[] CalendarStageWidths = { 245, 165 };
     private const string CalendarAccent = "#99A6C3"; // NabyScape's calendar rail blue-grey
 
-    private static int CalendarStageFor(double width)
+    private static int ModStageFor(double[] widths, double width)
     {
         int stage = 0;
-        while (stage < CalendarStageWidths.Length && width < CalendarStageWidths[stage]) stage++;
+        while (stage < widths.Length && width < widths[stage]) stage++;
         return stage;
     }
 
-    private FrameworkElement CondensingCalendar(StackPanel full)
+    private FrameworkElement CondensingCalendar(StackPanel full) =>
+        ModStages(new FrameworkElement[] { full, CompactCalendar(), DayCalendar() }, CalendarStageWidths);
+
+    // Hosts one view per width band (widest first) and crossfades between them as the
+    // host is resized. widths[i] is the minimum width for views[i].
+    internal Grid ModStages(FrameworkElement[] views, double[] widths)
     {
-        var views = new FrameworkElement[] { full, CompactCalendar(), DayCalendar() };
         var host = new Grid { ClipToBounds = false };
-        foreach (var view in views) { view.Visibility = Visibility.Collapsed; view.VerticalAlignment = VerticalAlignment.Top; host.Children.Add(view); }
+        foreach (var view in views) { view.Visibility = Visibility.Collapsed; if (view.VerticalAlignment == VerticalAlignment.Stretch && view.Tag as string != "stretch") view.VerticalAlignment = VerticalAlignment.Top; host.Children.Add(view); }
         int stage = -1;
 
         void Show(int next, bool animate)
@@ -42,6 +46,7 @@ public sealed partial class OverlayWindow
             stage = next;
             var view = views[next];
             view.Visibility = Visibility.Visible; view.IsHitTestVisible = true;
+            ModQueuePanelResize();
             if (!animate || old == null)
             {
                 foreach (var other in views) if (other != view) other.Visibility = Visibility.Collapsed;
@@ -49,7 +54,7 @@ public sealed partial class OverlayWindow
             }
             // Outgoing view fades quickly and stops taking clicks; incoming one rises in.
             old.IsHitTestVisible = false;
-            Motion.Fade(old, 0, 110, 0, () => { if (views[stage] != old) { old.Visibility = Visibility.Collapsed; } old.Opacity = 1; old.IsHitTestVisible = true; });
+            Motion.Fade(old, 0, 110, 0, () => { if (views[stage] != old) { old.Visibility = Visibility.Collapsed; ModQueuePanelResize(); } old.Opacity = 1; old.IsHitTestVisible = true; });
             Motion.Enter(view, next > Array.IndexOf(views, old) ? 6 : -6, 40);
         }
 
@@ -57,11 +62,25 @@ public sealed partial class OverlayWindow
         {
             double width = e.NewSize.Width;
             if (width <= 0) return;
-            int wide = CalendarStageFor(width + 6), narrow = CalendarStageFor(width - 6);
-            if (stage < 0) Show(CalendarStageFor(width), false);
-            else if (stage < wide || stage > narrow) Show(CalendarStageFor(width), true);
+            int wide = ModStageFor(widths, width + 6), narrow = ModStageFor(widths, width - 6);
+            if (stage < 0) Show(ModStageFor(widths, width), false);
+            else if (stage < wide || stage > narrow) Show(ModStageFor(widths, width), true);
         };
         return host;
+    }
+
+    // Stage views start collapsed (their width is unknown until layout), so the island
+    // measures the page too short. Re-fit the panel once a stage has been chosen.
+    private bool modResizeQueued;
+    private void ModQueuePanelResize()
+    {
+        if (modResizeQueued) return;
+        modResizeQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            modResizeQueued = false;
+            if (expanded && Settings.ToolNames.ContainsKey(activePage)) ResizeToolPanel();
+        }));
     }
 
     private Button CalendarAddButton(double size)

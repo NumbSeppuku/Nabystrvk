@@ -162,7 +162,7 @@ public sealed partial class OverlayWindow
                 if (System.IO.File.Exists(ModLayoutFile))
                     foreach (var line in System.IO.File.ReadAllLines(ModLayoutFile))
                         if (line.Split('=') is [var key, var value] && double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ratio))
-                            modRatios[key.Trim()] = Math.Clamp(ratio, .15, .85);
+                            modRatios[key.Trim()] = Math.Clamp(ratio, .1, .9);
             }
             catch { }
             return modRatios;
@@ -170,7 +170,7 @@ public sealed partial class OverlayWindow
     }
     private static void ModSaveRatio(string key, double ratio)
     {
-        ModRatios[key] = Math.Clamp(ratio, .15, .85);
+        ModRatios[key] = Math.Clamp(ratio, .1, .9);
         try { System.IO.File.WriteAllLines(ModLayoutFile, ModRatios.Select(pair => pair.Key + "=" + pair.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))); } catch { }
     }
 
@@ -212,7 +212,8 @@ public sealed partial class OverlayWindow
             ModSaveRatio(key, defaultRatio); e.Handled = true;
         };
         Grid.SetColumn(line, 1); Grid.SetColumn(splitter, 1); Grid.SetColumn(right, 2);
-        left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Top;
+        left.VerticalAlignment = VerticalAlignment.Top;
+        if (right.Tag as string != "stretch") right.VerticalAlignment = VerticalAlignment.Top;
         grid.Children.Add(left); grid.Children.Add(line); grid.Children.Add(right); grid.Children.Add(splitter);
         return grid;
     }
@@ -385,10 +386,10 @@ public sealed partial class OverlayWindow
         {
             list.MaxHeight = Math.Clamp((maxHeight - 190) / scale, 92, 320);
             if (list.Content is StackPanel rows)
-                foreach (var empty in rows.Children.OfType<TextBlock>()) { empty.TextWrapping = TextWrapping.Wrap; empty.Margin = new Thickness(4, 10, 0, 10); }
+                foreach (var empty in rows.Children.OfType<TextBlock>()) empty.Margin = new Thickness(4, 10, 0, 10);
         }
         foreach (var composer in tasks.Children.OfType<Border>()) composer.Margin = new Thickness(0, 8, 0, 0);
-        toolsContent.Children.Add(ModSplit("calendar", CondensingCalendar(calendar), tasks, 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 70, 110)); // see CondensedCalendar.cs
+        toolsContent.Children.Add(ModSplit("calendar", CondensingCalendar(calendar), CondensingTasks(tasks), 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 70, 40)); // see CondensedCalendar.cs / CondensedTasks.cs
     }
 
     // The upstream editor is one long column and its Save / Cancel buttons fall below
