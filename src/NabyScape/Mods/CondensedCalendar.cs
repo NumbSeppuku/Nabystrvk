@@ -1,4 +1,4 @@
-// ─────────────────────────────────────────────────────────────────────────────
+﻿// ─────────────────────────────────────────────────────────────────────────────
 // MOD: the calendar column on "Calendar & tasks" condenses as the splitter is
 // dragged left, losing functions and changing structure at each step:
 //   full    ≥245px  upstream calendar (toolbar, week strip, agenda); "Today" hides <285
@@ -132,7 +132,7 @@ public sealed partial class OverlayWindow
         foreach (var item in events)
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
-            var rail = new Border { Width = 2, CornerRadius = new CornerRadius(1), Background = UI.Brush(CalendarAccent), Margin = new Thickness(0, 2, 8, 2) };
+            var rail = new Border { Width = 2, CornerRadius = new CornerRadius(1), Background = UI.Brush(ModEventColor(item)), Margin = new Thickness(0, 2, 8, 2) };
             DockPanel.SetDock(rail, Dock.Left); row.Children.Add(rail);
             var labels = new StackPanel();
             var name = UI.Text(item.Title, 11); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; labels.Children.Add(name);
@@ -171,7 +171,7 @@ public sealed partial class OverlayWindow
         if (events.Length == 0) view.Children.Add(UI.Text("No events", 11, UI.Muted));
         foreach (var item in events.Take(3))
         {
-            var time = UI.Text(ModEventStart(item), 9.5, UI.Brush(CalendarAccent));
+            var time = UI.Text(ModEventStart(item), 9.5, UI.Brush(ModEventColor(item)));
             var name = UI.Text(item.Title, 11); name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; name.Margin = new Thickness(0, 1, 0, 8); name.ToolTip = item.Title;
             view.Children.Add(time); view.Children.Add(name);
         }
