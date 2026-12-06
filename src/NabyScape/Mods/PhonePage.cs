@@ -15,6 +15,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -82,13 +83,25 @@ internal static class ModPhone
     }
 
     // ── start / stop ──
-    public static void Start(Rect bounds)
+    public static bool Finding { get; private set; }
+
+    public static async void Start(Rect bounds)
     {
-        if (Running) return;
+        if (Running || Finding) return;
         Problem = ""; Device = ""; Window = IntPtr.Zero; Shown = false;
         lock (logLock) log.Clear();
         if (Exe is not string exe) { Problem = "scrcpy isn't installed."; Changed?.Invoke(); return; }
-        ReadRatio(exe);
+        // Wi-Fi: the router may have given the phone a new IP, so look it up by MAC first.
+        if (WiFi && Mac.Length > 0)
+        {
+            Finding = true; Changed?.Invoke();
+            string? found = await Task.Run(() => FindByMac(Mac));
+            Finding = false;
+            if (found != null) { if (found != Get("ip")) Set("ip", found); }
+            else if (Get("ip").Length == 0) { Problem = "Couldn't find your phone on this network. Is its Wi-Fi on?"; Changed?.Invoke(); return; }
+        }
+        if (Running) return;
+        await Task.Run(() => ReadRatio(exe));
         var args = new List<string>
         {
             "--window-borderless", "--always-on-top", $"--window-title=\"{WindowTitle}\"", "--stay-awake",
@@ -114,6 +127,8 @@ internal static class ModPhone
                 if (!ReferenceEquals(process, started)) return;
                 Window = IntPtr.Zero; Shown = false;
                 if (Problem.Length == 0 && started.ExitCode != 0) Problem = Explain() ?? "scrcpy stopped (code " + started.ExitCode + ").";
+                if (started.ExitCode != 0)   // keep scrcpy's own output for troubleshooting
+                    try { lock (logLock) File.WriteAllLines(Path.Combine(Path.GetDirectoryName(OptionsPath)!, "mod-phone-last.log"), log.Prepend(info.Arguments).Append("exit " + started.ExitCode)); } catch { }
                 Changed?.Invoke();
             }));
             started.BeginOutputReadLine(); started.BeginErrorReadLine();
@@ -138,7 +153,13 @@ internal static class ModPhone
         var device = Regex.Match(line, @"Device: \[[^\]]*\]\s*(.+?)\s*(?:\(Android|$)");
         if (device.Success) { Device = device.Groups[1].Value.Trim(); Notify(); }
         var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
-        if (ip.Success && WiFi && Get("ip") != ip.Groups[1].Value) Application.Current?.Dispatcher.BeginInvoke(new Action(() => Set("ip", ip.Groups[1].Value)));
+        if (ip.Success && WiFi) { string address = ip.Groups[1].Value; Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Get("ip") != address) Set("ip", address); })); }
+        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
+        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success)
+        {
+            string address = ip.Groups[1].Value;
+            Task.Run(() => { if (MacOf(address) is string mac) Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Mac != mac) Set("mac", mac); })); });
+        }
         if (line.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) && Explain() is string why) { Problem = why; Notify(); }
     }
 
@@ -156,6 +177,59 @@ internal static class ModPhone
         return error?.Replace("ERROR:", "").Trim();
     }
 
+    // ── finding the phone by MAC ──
+    public static string Mac => Get("mac").ToLowerInvariant().Replace('-', ':');
+
+    private static Dictionary<string, string> ArpTable()
+    {
+        var table = new Dictionary<string, string>();   // ip → mac (aa:bb:..)
+        try
+        {
+            var info = new ProcessStartInfo("arp", "-a") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            using var p = Process.Start(info)!;
+            string text = p.StandardOutput.ReadToEnd(); p.WaitForExit(3000);
+            foreach (Match m in Regex.Matches(text, @"(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-f]{2}(?:-[0-9a-f]{2}){5})", RegexOptions.IgnoreCase))
+                table[m.Groups[1].Value] = m.Groups[2].Value.ToLowerInvariant().Replace('-', ':');
+        }
+        catch { }
+        return table;
+    }
+
+    private static string? MacOf(string ip) => ArpTable().TryGetValue(ip, out var mac) ? mac : null;
+
+    private static string? Lookup(string mac) => ArpTable().FirstOrDefault(pair => pair.Value == mac).Key;
+
+    // Checks the ARP cache; if the phone isn't there, pings every address on this
+    // PC's local /24 networks (which makes Windows learn their MACs) and checks again.
+    public static string? FindByMac(string mac)
+    {
+        string? known = Get("ip");
+        if (known.Length > 0 && Lookup(mac) == known && Reachable(known)) return known;
+        if (Lookup(mac) is string cached && Reachable(cached)) return cached;
+        var prefixes = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && a.PrefixLength >= 16)
+            .Select(a => string.Join('.', a.Address.ToString().Split('.').Take(3)))
+            .Distinct().Take(3).ToList();
+        for (int round = 0; round < 2; round++)
+        {
+            var pings = prefixes.SelectMany(prefix => Enumerable.Range(1, 254).Select(async i =>
+            {
+                try { using var ping = new System.Net.NetworkInformation.Ping(); await ping.SendPingAsync($"{prefix}.{i}", 500); } catch { }
+            })).ToArray();
+            try { Task.WaitAll(pings, 8000); } catch { }
+            if (Lookup(mac) is string found) return found;
+        }
+        return null;
+    }
+
+    private static bool Reachable(string ip)
+    {
+        try { using var ping = new System.Net.NetworkInformation.Ping(); return ping.Send(ip, 700).Status == System.Net.NetworkInformation.IPStatus.Success; }
+        catch { return false; }
+    }
+
     // "Physical size: 1080x2340" → width/height ratio for the docked window.
     private static void ReadRatio(string exe)
     {
@@ -163,7 +237,8 @@ internal static class ModPhone
         {
             var adb = Path.Combine(Path.GetDirectoryName(exe)!, "adb.exe");
             if (!File.Exists(adb)) return;
-            var info = new ProcessStartInfo(adb, "shell wm size") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            string target = WiFi && Get("ip").Length > 0 ? "-s " + Get("ip") + ":5555" : "-d";   // never ask an emulator
+            var info = new ProcessStartInfo(adb, target + " shell wm size") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using var p = Process.Start(info)!;
             if (!p.WaitForExit(1500)) { try { p.Kill(); } catch { } return; }
             var m = Regex.Matches(p.StandardOutput.ReadToEnd(), @"(\d{3,5})x(\d{3,5})").LastOrDefault();
@@ -306,7 +381,7 @@ public sealed partial class OverlayWindow
         {
             body.Children.Clear();
             bool installed = ModPhone.Exe != null, running = ModPhone.Running;
-            state.Text = running ? (ModPhone.Device.Length > 0 ? ModPhone.Device : "Connecting…") : "Not connected";
+            state.Text = ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device : "Connecting…") : "Not connected";
             state.Foreground = running && ModPhone.Device.Length > 0 ? UI.Brush(CalendarAccent) : UI.Muted;
 
             // Main action
@@ -365,6 +440,9 @@ public sealed partial class OverlayWindow
                 ip.LostKeyboardFocus += (_, _) => { if (ip.Text.Trim() != ModPhone.Get("ip")) ModPhone.Set("ip", ip.Text.Trim()); };
                 ipRow.Children.Add(ip);
                 body.Children.Add(ipRow);
+                var linked = UI.Text(ModPhone.Mac.Length > 0 ? "Linked by MAC " + ModPhone.Mac + " · the IP updates itself" : "Connect once over Wi-Fi to link this phone by its MAC.", 10, UI.Muted);
+                linked.Margin = new Thickness(0, 6, 0, 0); ModFadeOverflow(linked);
+                body.Children.Add(linked);
             }
             ModQueuePanelResize();
         }
