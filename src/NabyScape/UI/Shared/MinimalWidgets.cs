@@ -45,7 +45,7 @@ internal static class MinimalWidgets
     }
     internal static DateTime[] Week(DateTime selected)
     {
-        int offset=((int)selected.DayOfWeek+6)%7;
+        int offset=(int)selected.DayOfWeek; // MOD: weeks start on Sunday (was +6)%7
         long start=Math.Clamp(selected.Date.Ticks-offset*TimeSpan.TicksPerDay,0,DateTime.MaxValue.Date.Ticks-6*TimeSpan.TicksPerDay);
         return Enumerable.Range(0,7).Select(i=>new DateTime(start+i*TimeSpan.TicksPerDay)).ToArray();
     }

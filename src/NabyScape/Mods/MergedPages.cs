@@ -148,17 +148,72 @@ public sealed partial class OverlayWindow
         return column;
     }
 
-    private static Grid ModSplit(FrameworkElement left, FrameworkElement right, GridLength leftWidth, GridLength rightWidth)
+    // Column ratios the user dragged to, per page, kept in a small file next to NabyScape's data.
+    private static readonly string ModLayoutFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape", "mod-layout.txt");
+    private static System.Collections.Generic.Dictionary<string, double>? modRatios;
+    private static System.Collections.Generic.Dictionary<string, double> ModRatios
     {
+        get
+        {
+            if (modRatios != null) return modRatios;
+            modRatios = new();
+            try
+            {
+                if (System.IO.File.Exists(ModLayoutFile))
+                    foreach (var line in System.IO.File.ReadAllLines(ModLayoutFile))
+                        if (line.Split('=') is [var key, var value] && double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ratio))
+                            modRatios[key.Trim()] = Math.Clamp(ratio, .2, .85);
+            }
+            catch { }
+            return modRatios;
+        }
+    }
+    private static void ModSaveRatio(string key, double ratio)
+    {
+        ModRatios[key] = Math.Clamp(ratio, .2, .85);
+        try { System.IO.File.WriteAllLines(ModLayoutFile, ModRatios.Select(pair => pair.Key + "=" + pair.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))); } catch { }
+    }
+
+    // Two columns with a hairline between them. The hairline is a splitter: drag it to
+    // change the ratio (remembered per page), double-click it to reset.
+    private static Grid ModSplit(string key, FrameworkElement left, FrameworkElement right, double defaultRatio, double leftMin, double rightMin)
+    {
+        double ratio = ModRatios.TryGetValue(key, out var saved) ? saved : defaultRatio;
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = leftWidth });
+        var leftColumn = new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star), MinWidth = leftMin };
+        var rightColumn = new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star), MinWidth = rightMin };
+        grid.ColumnDefinitions.Add(leftColumn);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(23) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = rightWidth });
-        var line = new Border { Width = 1, Opacity = .8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
+        grid.ColumnDefinitions.Add(rightColumn);
+        var line = new Border { Width = 1, Opacity = .8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 4), IsHitTestVisible = false };
         line.SetResourceReference(Border.BackgroundProperty, "SeparatorFill");
-        Grid.SetColumn(line, 1); Grid.SetColumn(right, 2);
+        var splitter = new GridSplitter
+        {
+            Width = 23, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Background = Brushes.Transparent, Focusable = false, ShowsPreview = false,
+            Cursor = System.Windows.Input.Cursors.SizeWE, ToolTip = "Drag to resize · double-click to reset"
+        };
+        void Highlight(bool on) { if (on) { line.Width = 2; line.Opacity = 1; line.Background = UI.Muted; } else { line.Width = 1; line.Opacity = .8; line.SetResourceReference(Border.BackgroundProperty, "SeparatorFill"); } }
+        splitter.MouseEnter += (_, _) => Highlight(true);
+        splitter.MouseLeave += (_, _) => { if (!splitter.IsDragging) Highlight(false); };
+        splitter.DragCompleted += (_, _) =>
+        {
+            if (!splitter.IsMouseOver) Highlight(false);
+            double total = leftColumn.ActualWidth + rightColumn.ActualWidth;
+            if (total <= 0) return;
+            double next = leftColumn.ActualWidth / total;
+            leftColumn.Width = new GridLength(next, GridUnitType.Star); rightColumn.Width = new GridLength(1 - next, GridUnitType.Star);
+            ModSaveRatio(key, next);
+        };
+        splitter.MouseDoubleClick += (_, e) =>
+        {
+            leftColumn.Width = new GridLength(defaultRatio, GridUnitType.Star); rightColumn.Width = new GridLength(1 - defaultRatio, GridUnitType.Star);
+            ModSaveRatio(key, defaultRatio); e.Handled = true;
+        };
+        Grid.SetColumn(line, 1); Grid.SetColumn(splitter, 1); Grid.SetColumn(right, 2);
         left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Top;
-        grid.Children.Add(left); grid.Children.Add(line); grid.Children.Add(right);
+        grid.Children.Add(left); grid.Children.Add(line); grid.Children.Add(right); grid.Children.Add(splitter);
         return grid;
     }
 
@@ -218,7 +273,7 @@ public sealed partial class OverlayWindow
         BuildFileShelf();
         var shelf = ModTakeChildren(shelfStart);
         ModCompactShelf(shelf.Children.Cast<UIElement>().ToList(), Math.Clamp((maxHeight - 200) / scale, 96, 300), true);
-        toolsContent.Children.Add(ModSplit(notes, shelf, new GridLength(1, GridUnitType.Star), new GridLength(1, GridUnitType.Star)));
+        toolsContent.Children.Add(ModSplit("notes", notes, shelf, .5, 140, 140));
     }
 
     private static void ModCompactShelf(System.Collections.Generic.List<UIElement> added, double viewportHeight, bool column)
@@ -296,17 +351,26 @@ public sealed partial class OverlayWindow
 
         // Calendar on the left (wide), tasks as a narrow column on the right.
         var calendar = ModTakeChildren(start);
+        Button? todayButton = null;
         if (calendar.Children.Count > 0 && calendar.Children[0] is Grid toolbar && toolbar.Children.Count == 2)
         {
             if (toolbar.Children[1] is StackPanel actions)
                 foreach (var button in actions.Children.OfType<Button>())
                 {
-                    if (button.Content is string label && label == "Today") { button.Padding = new Thickness(6, 4, 6, 4); button.Margin = new Thickness(2, 0, 4, 0); }
+                    if (button.Content is string label && label == "Today") { button.Padding = new Thickness(6, 4, 6, 4); button.Margin = new Thickness(2, 0, 4, 0); todayButton = button; }
                     else if (button.Content is string add && add == "Add event") ModIconButton(button, "plus", "Add event");
                     else { button.Width = 24; button.Margin = new Thickness(0, 0, 2, 0); }
                 }
+            var monthTitles = FindChildren<TextBlock>(toolbar.Children[0]).Where(UI.IsHeading).ToList();
             calendar.Children.RemoveAt(0);
             calendar.Children.Insert(0, ModFlatHeader(toolbar, 6));
+            // Narrow calendar column (splitter dragged left): drop "Today", then shrink the month title.
+            calendar.SizeChanged += (_, e) =>
+            {
+                double width = e.NewSize.Width;
+                if (todayButton != null) todayButton.Visibility = width < 285 ? Visibility.Collapsed : Visibility.Visible;
+                foreach (var title in monthTitles) title.FontSize = width < 245 ? 14 : 17;
+            };
         }
 
         int tasksStart = toolsContent.Children.Count;
@@ -324,7 +388,7 @@ public sealed partial class OverlayWindow
                 foreach (var empty in rows.Children.OfType<TextBlock>()) { empty.TextWrapping = TextWrapping.Wrap; empty.Margin = new Thickness(4, 10, 0, 10); }
         }
         foreach (var composer in tasks.Children.OfType<Border>()) composer.Margin = new Thickness(0, 8, 0, 0);
-        toolsContent.Children.Add(ModSplit(calendar, tasks, new GridLength(1, GridUnitType.Star), new GridLength(Math.Clamp(bodyWidth * .3, 124, 170))));
+        toolsContent.Children.Add(ModSplit("calendar", calendar, tasks, 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 220, 110));
     }
 
     // The upstream editor is one long column and its Save / Cancel buttons fall below

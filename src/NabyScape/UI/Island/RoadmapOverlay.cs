@@ -106,8 +106,8 @@ public sealed partial class OverlayWindow
         if(calendarEditing){BuildEventEditor(panel);return;}
         panel.Children.Add(CalendarToolbar());
         var grid=new Grid{Margin=new(0,10,0,10),Visibility=calendarMonthExpanded?Visibility.Visible:Visibility.Collapsed};for(int i=0;i<7;i++)grid.ColumnDefinitions.Add(new());for(int i=0;i<7;i++)grid.RowDefinitions.Add(new(){Height=new GridLength(i==0?20:24)});
-        for(int i=0;i<7;i++){var label=UI.Text(new[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}[i],10,UI.Muted);label.HorizontalAlignment=HorizontalAlignment.Center;Grid.SetColumn(label,i);grid.Children.Add(label);}
-        int offset=((int)calendarMonth.DayOfWeek+6)%7;
+        for(int i=0;i<7;i++){var label=UI.Text(new[]{"Sun","Mon","Tue","Wed","Thu","Fri","Sat"}[i] /* MOD: Sunday first */,10,UI.Muted);label.HorizontalAlignment=HorizontalAlignment.Center;Grid.SetColumn(label,i);grid.Children.Add(label);}
+        int offset=(int)calendarMonth.DayOfWeek; // MOD: Sunday first
         for(int i=0;calendarMonthExpanded && i<42;i++)
         {
             long ticks=calendarMonth.Ticks+(long)(i-offset)*TimeSpan.TicksPerDay;if(ticks<DateTime.MinValue.Ticks || ticks>DateTime.MaxValue.Ticks)continue;
