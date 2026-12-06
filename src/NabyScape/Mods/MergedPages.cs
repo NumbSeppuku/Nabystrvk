@@ -162,7 +162,7 @@ public sealed partial class OverlayWindow
                 if (System.IO.File.Exists(ModLayoutFile))
                     foreach (var line in System.IO.File.ReadAllLines(ModLayoutFile))
                         if (line.Split('=') is [var key, var value] && double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ratio))
-                            modRatios[key.Trim()] = Math.Clamp(ratio, .2, .85);
+                            modRatios[key.Trim()] = Math.Clamp(ratio, .15, .85);
             }
             catch { }
             return modRatios;
@@ -170,7 +170,7 @@ public sealed partial class OverlayWindow
     }
     private static void ModSaveRatio(string key, double ratio)
     {
-        ModRatios[key] = Math.Clamp(ratio, .2, .85);
+        ModRatios[key] = Math.Clamp(ratio, .15, .85);
         try { System.IO.File.WriteAllLines(ModLayoutFile, ModRatios.Select(pair => pair.Key + "=" + pair.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))); } catch { }
     }
 
@@ -388,7 +388,7 @@ public sealed partial class OverlayWindow
                 foreach (var empty in rows.Children.OfType<TextBlock>()) { empty.TextWrapping = TextWrapping.Wrap; empty.Margin = new Thickness(4, 10, 0, 10); }
         }
         foreach (var composer in tasks.Children.OfType<Border>()) composer.Margin = new Thickness(0, 8, 0, 0);
-        toolsContent.Children.Add(ModSplit("calendar", calendar, tasks, 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 220, 110));
+        toolsContent.Children.Add(ModSplit("calendar", CondensingCalendar(calendar), tasks, 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 84, 110)); // see CondensedCalendar.cs
     }
 
     // The upstream editor is one long column and its Save / Cancel buttons fall below
