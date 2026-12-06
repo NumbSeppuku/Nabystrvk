@@ -154,11 +154,11 @@ public sealed partial class OverlayWindow
         }
         else if(toolsMode is "notes" or "tasks")
         {
-            BuildNotes();AppendNotesShelf(); // MOD: file shelf shares the notes page
+            int notesStart=toolsContent.Children.Count;BuildNotes();AppendNotesShelf(notesStart); // MOD: notes | file shelf share the notes page
         }
         else if(toolsMode=="power")toolsContent.Children.Add(new PowerPlanView());
         else if(toolsMode=="weather")toolsContent.Children.Add(BuildWeatherPage());
-        else if(toolsMode=="calendar"){BuildCalendar(toolsContent);AppendAgendaTasks();} // MOD: tasks share the calendar page
+        else if(toolsMode=="calendar"){int calendarStart=toolsContent.Children.Count;BuildCalendar(toolsContent);AppendAgendaTasks(calendarStart);} // MOD: calendar | tasks, compact event editor
         else if(toolsMode=="awake")BuildAwake(toolsContent);
         else if(toolsMode=="links")BuildCleanLinks(toolsContent);
         else
