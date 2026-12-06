@@ -378,12 +378,12 @@ public sealed partial class OverlayWindow
     // ── quick-add box ──────────────────────────────────────────────────────────
     private FrameworkElement ModQuickAddBox()
     {
-        var input = UI.Input("Quick add event", modQuickDraft);
+        var input = UI.Input("Quick add event or task", modQuickDraft);
         input.MaxLength = 300; input.BorderThickness = new Thickness(0); input.Background = Brushes.Transparent; input.Margin = new Thickness(0);
         input.Padding = new Thickness(8, 6, 8, 6); input.MinHeight = 30; input.FontSize = 11;
 
         string dayName = calendarDay == DateTime.Today ? "today" : calendarDay == DateTime.Today.AddDays(1) ? "tomorrow" : calendarDay.ToString("ddd MMM d");
-        var placeholder = UI.Text("Add to " + dayName + " · 2pm Band at studio", 11, UI.Muted);
+        var placeholder = UI.Text("Add to " + dayName + " · 2pm Band at studio · - task", 11, UI.Muted);
         placeholder.IsHitTestVisible = false; placeholder.Margin = new Thickness(10, 0, 8, 0); placeholder.VerticalAlignment = VerticalAlignment.Center; ModFadeOverflow(placeholder);
 
         var typed = new Run { Foreground = Brushes.Transparent };
@@ -505,7 +505,6 @@ public sealed partial class OverlayWindow
         int after = start + 1;   // month grid (collapsed unless expanded)
         if (toolsContent.Children[start + 1] is Grid month && month.Visibility == Visibility.Visible) ModMarkMonth(month);
         if (after + 1 < toolsContent.Children.Count && toolsContent.Children[after + 1] is UniformGrid week) { ModMarkWeek(week); after++; }
-        toolsContent.Children.Insert(after + 1, ModQuickAddBox());
 
         var due = ModDueOn(calendarDay).ToList();
         if (due.Count == 0) return;

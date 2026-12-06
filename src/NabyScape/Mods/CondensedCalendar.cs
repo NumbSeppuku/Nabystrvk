@@ -145,7 +145,6 @@ public sealed partial class OverlayWindow
         }
         view.Children.Add(week);
         if (monthOpen) view.Children.Add(ModMiniMonth());
-        view.Children.Add(ModQuickAddBox());
 
         var events = DayEvents(calendarDay).ToArray();
         var due = ModDueOn(calendarDay).ToArray();

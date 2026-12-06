@@ -11,7 +11,7 @@
 //   repeats  every day · every weekday · every mon and wed · every other fri ·
 //            daily · weekly · monthly   + until jan 30 · for 6 weeks
 //   place    at studio · @ studio   (the last one; quote a title to keep "at": "Look at notes")
-//   tasks    start with "-" or "todo" (e.g. "- buy strings fri at Guitar Center")
+//   tasks    start with "-" (e.g. "- buy strings fri at Guitar Center")
 // No time at all = all-day event.
 // ─────────────────────────────────────────────────────────────────────────────
 using System;
@@ -53,7 +53,7 @@ internal static class ModQuick
         $@"\b(?:on\s+)?{Month}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b|\b(?:on\s+)?(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{Month}(?:,?\s+\d{{4}})?\b|" +
         @"(?<![\d:])\b(?:on\s+)?\d{1,2}/\d{1,2}(?:/\d{2,4})?\b)";
 
-    private static readonly Regex TaskPrefix = new(@"^\s*(?:-|todo\b:?|task\b:?)\s*", Options);
+    private static readonly Regex TaskPrefix = new(@"^\s*-\s*", Options);
     private static readonly Regex Quoted = new("[\"“”]([^\"“”]+)[\"“”]", Options);
     private static readonly Regex Repeat = new($@"\b(?:every\s+(?<other>other\s+)?(?<what>day|weekdays?|weekends?|week|month|{Weekday}(?:\s*(?:,|/|&|\band\b)\s*{Weekday})*)|(?<word>daily|weekly|monthly))\b", Options);
     private static readonly Regex Until = new($@"\buntil\s+(?<date>{DatePattern})|\bfor\s+(?<n>\d+)\s+(?<unit>weeks?|months?|days?)\b", Options);

@@ -29,6 +29,7 @@ public sealed partial class OverlayWindow
     private static string? ModPageName(string page) => page switch
     {
         "focus" => "Time",
+        "phone" => "Phone",
         "calendar" when AgendaMerged => "Calendar & tasks",
         "notes" when NotesShelfMerged => "Notes & files",
         _ => null
@@ -332,7 +333,7 @@ public sealed partial class OverlayWindow
     {
         if (calendarEditing) { CompactEventEditor(start); return; }
         ModEnhanceCalendar(start);   // quick-add box, due marks/rows (CalendarExtras.cs)
-        if (!AgendaMerged || !ToolOn("tasks")) return;
+        if (!AgendaMerged || !ToolOn("tasks")) { toolsContent.Children.Add(ModQuickAddBox()); return; }
         double maxHeight = app.Settings.PanelMaxHeight, scale = app.Settings.PanelScale;
 
         if (!ModSplitLayout)
@@ -347,7 +348,8 @@ public sealed partial class OverlayWindow
             }
             var added = toolsContent.Children.Cast<UIElement>().Skip(first).ToList();
             foreach (var list in added.OfType<ScrollViewer>()) list.MaxHeight = Math.Clamp((maxHeight - 300) / scale, 92, 220);
-            foreach (var composer in added.OfType<Border>()) composer.Margin = new Thickness(0, 8, 0, 0);
+            foreach (var composer in added.OfType<Border>().ToList()) toolsContent.Children.Remove(composer);   // one input for both: see ModQuickAddBox
+            toolsContent.Children.Add(ModQuickAddBox());
             return;
         }
 
@@ -389,8 +391,11 @@ public sealed partial class OverlayWindow
             if (list.Content is StackPanel rows)
                 foreach (var empty in rows.Children.OfType<TextBlock>()) empty.Margin = new Thickness(4, 10, 0, 10);
         }
-        foreach (var composer in tasks.Children.OfType<Border>()) composer.Margin = new Thickness(0, 8, 0, 0);
+        foreach (var composer in tasks.Children.OfType<Border>().ToList()) tasks.Children.Remove(composer);   // one input for both
         toolsContent.Children.Add(ModSplit("calendar", CondensingCalendar(calendar), CondensingTasks(tasks), 1 - Math.Clamp(bodyWidth * .3, 124, 170) / (bodyWidth - 23), 70, 40)); // see CondensedCalendar.cs / CondensedTasks.cs
+        // One input under both columns: events, or tasks starting with "-".
+        var quick = ModQuickAddBox(); quick.Margin = new Thickness(0, 10, 0, 0);
+        toolsContent.Children.Add(quick);
     }
 
     // The upstream editor is one long column and its Save / Cancel buttons fall below

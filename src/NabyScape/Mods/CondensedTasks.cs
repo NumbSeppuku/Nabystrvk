@@ -166,8 +166,7 @@ public sealed partial class OverlayWindow
                 foreach (var item in tasks.Where(t => t.Done)) list.Children.Add(CompactTaskRow(item));
         }
         if (tasks.Length == 0) { var empty = UI.Text("No tasks yet", 11, UI.Muted); empty.Margin = new Thickness(2, 6, 0, 0); ModFadeOverflow(empty); list.Children.Add(empty); }
-        view.Children.Add(viewport);
-        view.Children.Add(CompactTaskComposer());
+        view.Children.Add(viewport);   // new tasks: "-" in the shared input below the page
         return view;
     }
 
