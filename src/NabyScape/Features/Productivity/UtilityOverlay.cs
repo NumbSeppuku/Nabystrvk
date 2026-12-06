@@ -154,7 +154,7 @@ public sealed partial class OverlayWindow
         }
         else if(toolsMode is "notes" or "tasks")
         {
-            BuildNotes();
+            BuildNotes();AppendNotesShelf(); // MOD: file shelf shares the notes page
         }
         else if(toolsMode=="power")toolsContent.Children.Add(new PowerPlanView());
         else if(toolsMode=="weather")toolsContent.Children.Add(BuildWeatherPage());

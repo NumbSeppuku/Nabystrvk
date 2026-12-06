@@ -1,12 +1,14 @@
-﻿// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // MOD: merged island pages.
-//   â€¢ "Time" (page id "focus"): clock + stopwatch header, then Timer / Focus.
+//   • "Time" (page id "focus"): clock + stopwatch header, then Timer / Focus.
 //     Clock and Stopwatch no longer get pages of their own.
-//   â€¢ "Calendar & tasks" (page id "calendar"): calendar week + agenda, then tasks,
+//   • "Calendar & tasks" (page id "calendar"): calendar week + agenda, then tasks,
 //     when both tools are on. With only one of them on, it behaves as before.
+//   • "Notes & files" (page id "notes"): quick note, then a compact file shelf,
+//     when both tools are on.
 // Upstream hooks are one-liners marked "MOD:" in CompactOverlay.cs,
 // UtilityOverlay.cs and SystemMonitorOverlay.cs.
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 using System;
 using System.Linq;
 using System.Windows;
@@ -20,13 +22,15 @@ public sealed partial class OverlayWindow
 {
     private static Settings? ModSettings => (Application.Current as App)?.Settings;
     private static bool AgendaMerged => ModSettings is Settings s && s.ToolEnabled("calendar") && s.ToolEnabled("tasks");
+    private static bool NotesShelfMerged => ModSettings is Settings s && s.ToolEnabled("notes") && s.ToolEnabled("files");
 
     // Tool widgets normally get a page each; Tasks joins Calendar when both are on.
-    private static string ModToolPage(string widget) => widget == "tasks" && AgendaMerged ? "calendar" : widget;
+    private static string ModToolPage(string widget) => widget == "tasks" && AgendaMerged ? "calendar" : widget == "files" && NotesShelfMerged ? "notes" : widget;
     private static string? ModPageName(string page) => page switch
     {
         "focus" => "Time",
         "calendar" when AgendaMerged => "Calendar & tasks",
+        "notes" when NotesShelfMerged => "Notes & files",
         _ => null
     };
 
@@ -37,7 +41,7 @@ public sealed partial class OverlayWindow
         return line;
     }
 
-    // â”€â”€ Time page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Time page ──────────────────────────────────────────────────────────────
     private FrameworkElement BuildTimePage()
     {
         var page = new StackPanel();
@@ -132,7 +136,50 @@ public sealed partial class OverlayWindow
         return box;
     }
 
-    // â”€â”€ Calendar & tasks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Notes & files ──────────────────────────────────────────────────────────
+    private void AppendNotesShelf()
+    {
+        if (toolsMode != "notes" || !NotesShelfMerged || !ToolOn("files")) return;
+        // Tighten the note: same heading size as the other merged pages, shorter editor.
+        foreach (var text in toolsContent.Children.OfType<TextBlock>().Where(UI.IsHeading)) { text.FontSize = 17; text.Margin = new Thickness(0, 0, 0, 8); }
+        if (mainNoteEditor != null) mainNoteEditor.Height = 84;
+        foreach (var write in toolsContent.Children.OfType<StackPanel>())
+            foreach (var meta in write.Children.OfType<TextBlock>()) meta.Visibility = Visibility.Collapsed; // "Saved on this device"
+        toolsContent.Children.Add(ModDivider(14, 12));
+        int first = toolsContent.Children.Count;
+        BuildFileShelf();
+        var added = toolsContent.Children.Cast<UIElement>().Skip(first).ToList();
+        foreach (var header in added.OfType<FrameworkElement>().Take(1))
+            foreach (var text in FindChildren<TextBlock>(header).Where(UI.IsHeading)) text.FontSize = 17;
+        foreach (var viewport in added.OfType<ScrollViewer>())
+        {
+            viewport.MaxHeight = Math.Clamp((app.Settings.PanelMaxHeight - 290) / app.Settings.PanelScale, 96, 220);
+            viewport.Margin = new Thickness(0, 8, 0, 0);
+            if (viewport.Content is TileFlow gallery)
+            {
+                gallery.MinimumTileWidth = 92; gallery.Gap = 10;
+                foreach (var tile in gallery.Children.OfType<Border>())
+                    if (tile.Child is StackPanel content && content.Children.Count > 0 && content.Children[0] is Border frame && frame.Child is Grid preview)
+                    {
+                        preview.Height = 70; frame.Margin = new Thickness(0, 0, 0, 6);
+                        foreach (var image in preview.Children.OfType<Image>()) image.Height = 70;
+                    }
+                foreach (var empty in gallery.Children.OfType<StackPanel>()) empty.Margin = new Thickness(0, 6, 0, 6); // empty state
+            }
+        }
+        foreach (var footer in added.OfType<DockPanel>()) footer.Margin = new Thickness(0, 8, 0, 0);
+    }
+
+    private static System.Collections.Generic.IEnumerable<T> FindChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T match) yield return match;
+            foreach (var deeper in FindChildren<T>(child)) yield return deeper;
+        }
+    }
+
+    // ── Calendar & tasks ───────────────────────────────────────────────────────
     private void AppendAgendaTasks()
     {
         if (calendarEditing || !AgendaMerged || !ToolOn("tasks")) return;
