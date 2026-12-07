@@ -171,8 +171,15 @@ internal static class ModPhone
         var nearby = new List<string>();
         if (known.Length > 0) nearby.Add(known);
         if (mac.Length > 0 && Lookup(mac) is string cached && !nearby.Contains(cached)) nearby.Add(cached);
-        // An answer on port 5555 isn't proof it's this phone (DHCP may have given its old IP away): check the MAC.
-        var lan = Task.Run(async () => await FirstOpen(nearby, 1200) is string ip && (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) ? ip : null);
+        // An answer on port 5555 isn't proof it's this phone: DHCP may have given its old IP to another
+        // device. Skip an address whose MAC differs while the phone's MAC is seen at another address here.
+        // (A different MAC with the phone's nowhere else is the phone itself with a new MAC; it's re-learned.)
+        var lan = Task.Run(async () =>
+        {
+            if (await FirstOpen(nearby, 1200) is not string ip) return null;
+            if (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) return ip;
+            return Lookup(mac) is string elsewhere && elsewhere != ip ? null : ip;
+        });
         var away = Remote.Length > 0 ? FirstOpen(new[] { Remote }, 3000) : Task.FromResult<string?>(null);
         var cable = await usb;
         if (Problem.Length > 0) return null;
@@ -207,7 +214,7 @@ internal static class ModPhone
         var inet = Regex.Match(wlan, @"inet (\d{1,3}(?:\.\d{1,3}){3})/");
         if (inet.Success && inet.Groups[1].Value != Get("ip")) Remember("ip", inet.Groups[1].Value);
         var ether = Regex.Match(wlan, @"link/ether ([0-9a-f]{2}(?::[0-9a-f]{2}){5})", RegexOptions.IgnoreCase);
-        if (ether.Success && ether.Groups[1].Value.ToLowerInvariant() != Mac) Remember("mac", ether.Groups[1].Value.ToLowerInvariant());
+        if (inet.Success && ether.Success && ether.Groups[1].Value.ToLowerInvariant() != Mac) Remember("mac", ether.Groups[1].Value.ToLowerInvariant());   // only while on Wi-Fi: that's the MAC the network sees
     }
 
     private static async Task<string?> FirstOpen(IEnumerable<string> hosts, int timeoutMs)
@@ -386,9 +393,8 @@ internal static class ModPhone
         }
         var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
         if (ip.Success && WiFi && !Away && !Cable) Remember("ip", ip.Groups[1].Value);
-        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later
-        // (only the first time: afterwards the cable is the trusted source, see KeepWifiReady).
-        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away && Mac.Length == 0)
+        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
+        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
         {
             string address = ip.Groups[1].Value;
             Task.Run(() => { if (MacOf(address) is string mac && Mac != mac) Remember("mac", mac); });
