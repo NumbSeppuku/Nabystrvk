@@ -90,6 +90,8 @@ internal static class ModPhone
     public static string Remote => Get("remote");
     public static bool Away { get; private set; }
     private static string target = "";
+    // A phone on the USB cable wins over Wi-Fi: it works on any network (e.g. one that blocks Tailscale).
+    public static bool Cable { get; private set; }
 
     private static DateTime startedAt;
     private static Rect startBounds;
@@ -106,8 +108,10 @@ internal static class ModPhone
         lock (logLock) log.Clear();
         if (Exe is not string exe) { Problem = "scrcpy isn't installed."; Changed?.Invoke(); return; }
         target = Get("ip"); Away = false;
+        Cable = WiFi && await Task.Run(() => UsbAttached(exe));
         // Wi-Fi: the router may have given the phone a new IP, so look it up by MAC first.
-        if (WiFi && Mac.Length > 0)
+        if (Cable) { }
+        else if (WiFi && Mac.Length > 0)
         {
             Finding = true; Changed?.Invoke();
             string? found = await Task.Run(() => FindByMac(Mac));
@@ -126,7 +130,7 @@ internal static class ModPhone
         };
         if (ScreenOff) args.Add("--turn-screen-off");
         if (!Audio) args.Add("--no-audio");
-        if (WiFi) args.Add(target.Length > 0 ? "--tcpip=" + target : "--tcpip");
+        if (WiFi && !Cable) args.Add(target.Length > 0 ? "--tcpip=" + target : "--tcpip");
         if (Away) args.AddRange(new[] { "--video-bit-rate=4M", "--max-size=1280", "--max-fps=45" });   // lighter stream over the internet
         else args.Add("--select-usb");
         try
@@ -179,7 +183,7 @@ internal static class ModPhone
         var device = Regex.Match(line, @"Device: \[[^\]]*\]\s*(.+?)\s*(?:\(Android|$)");
         if (device.Success) { Device = device.Groups[1].Value.Trim(); Notify(); }
         var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
-        if (ip.Success && WiFi && !Away) { string address = ip.Groups[1].Value; Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Get("ip") != address) Set("ip", address); })); }
+        if (ip.Success && WiFi && !Away && !Cable) { string address = ip.Groups[1].Value; Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Get("ip") != address) Set("ip", address); })); }
         // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
         if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
         {
@@ -256,6 +260,22 @@ internal static class ModPhone
         catch { return false; }
     }
 
+    // A real phone on USB ("usb:" in adb's long listing; emulators have none).
+    private static bool UsbAttached(string exe)
+    {
+        try
+        {
+            var adb = Path.Combine(Path.GetDirectoryName(exe)!, "adb.exe");
+            if (!File.Exists(adb)) return false;
+            var info = new ProcessStartInfo(adb, "devices -l") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using var p = Process.Start(info)!;
+            string output = p.StandardOutput.ReadToEnd();
+            if (!p.WaitForExit(3000)) { try { p.Kill(); } catch { } return false; }
+            return output.Split((char)10).Any(line => Regex.IsMatch(line, @"^\S+\s+device\s.*usb:"));
+        }
+        catch { return false; }
+    }
+
     // "Physical size: 1080x2340" → width/height ratio for the docked window.
     private static void ReadRatio(string exe)
     {
@@ -263,7 +283,7 @@ internal static class ModPhone
         {
             var adb = Path.Combine(Path.GetDirectoryName(exe)!, "adb.exe");
             if (!File.Exists(adb)) return;
-            string serial = WiFi && target.Length > 0 ? "-s " + target + ":5555" : "-d";   // never ask an emulator
+            string serial = WiFi && !Cable && target.Length > 0 ? "-s " + target + ":5555" : "-d";   // never ask an emulator
             var info = new ProcessStartInfo(adb, serial + " shell wm size") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using var p = Process.Start(info)!;
             if (!p.WaitForExit(1500)) { try { p.Kill(); } catch { } return; }
@@ -503,7 +523,7 @@ public sealed partial class OverlayWindow
         {
             body.Children.Clear();
             bool installed = ModPhone.Exe != null, running = ModPhone.Running;
-            state.Text = ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device + (ModPhone.Away ? " · away" : "") : ModPhone.Away ? "Connecting through Tailscale…" : "Connecting…") : "Not connected";
+            state.Text = ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device + (ModPhone.Away ? " · away" : ModPhone.Cable ? " · cable" : "") : ModPhone.Away ? "Connecting through Tailscale…" : "Connecting…") : "Not connected";
             state.Foreground = running && ModPhone.Device.Length > 0 ? UI.Brush(CalendarAccent) : UI.Muted;
 
             // Main action
