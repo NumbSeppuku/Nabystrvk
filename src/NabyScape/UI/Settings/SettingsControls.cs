@@ -8,6 +8,23 @@ namespace NabyScape;
 public sealed partial class SettingsWindow
 {
     private readonly TextBlock brightnessState=UI.Text("",11,UI.Muted);
+    private readonly TextBlock quickAnswerHotkeyState=UI.Text("",11,UI.Muted);
+
+    private void QuickAnswerControls()
+    {
+        var s=app.Settings;
+        string[] modifiers=["Ctrl+Alt","Ctrl+Shift","Alt+Shift"];
+        var keys=Enumerable.Range('A',26).Select(n=>((char)n).ToString()).ToArray();
+        var durations=QuickAnswer.Durations.Select(n=>n.ToString()).ToArray();
+        Motion.Text(quickAnswerHotkeyState,app.QuickAnswerHotkeyStatus);
+        page.Children.Add(Section("Quick Answer",
+            Check("Enable Quick Answer shortcut",s.QuickAnswerEnabled,v=>s.QuickAnswerEnabled=v),
+            Choice("Quick Answer modifiers",modifiers,modifiers,s.QuickAnswerModifiers,v=>s.QuickAnswerModifiers=v),
+            Choice("Quick Answer key",keys,keys,s.QuickAnswerKey,v=>s.QuickAnswerKey=v),
+            Choice("Dismiss answer after",QuickAnswer.Durations.Select(n=>n==0?"Never":$"{n} seconds").ToArray(),durations,s.QuickAnswerSeconds.ToString(),v=>s.QuickAnswerSeconds=int.Parse(v)),
+            quickAnswerHotkeyState,
+            UI.Text("Only the question and any context you paste are sent to your selected AI provider when you choose Ask. NabyScape does not save these requests.",11,UI.Muted)));
+    }
     private FrameworkElement StyleChoice(string label,string selected,Action<string> change)
     {
         var row=new Grid{Margin=new(0,4,0,10)};row.ColumnDefinitions.Add(new());row.ColumnDefinitions.Add(new(){Width=new GridLength(152)});row.Children.Add(UI.Text(label,12));

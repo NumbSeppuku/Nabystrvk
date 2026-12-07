@@ -103,6 +103,10 @@ public sealed partial class Settings
     public bool TuckHotkeyEnabled {get;set;}=true;
     public string TuckHotkeyKey {get;set;}="T";
     public string TuckHotkeyModifiers {get;set;}="Ctrl+Alt";
+    public bool QuickAnswerEnabled {get;set;}
+    public string QuickAnswerKey {get;set;}="Q";
+    public string QuickAnswerModifiers {get;set;}="Ctrl+Alt";
+    public int QuickAnswerSeconds {get;set;}=QuickAnswer.DefaultSeconds;
     public bool VisibilityHotkeyEnabled { get; set; }=true;
     public string VisibilityHotkeyKey { get; set; }="H";
     public string VisibilityHotkeyModifiers { get; set; }="Ctrl+Alt";
@@ -142,6 +146,9 @@ public sealed partial class Settings
         TuckEdge=Clamp(TuckEdge,0,12,6);
         if(TuckHotkeyKey==null || TuckHotkeyKey.Length!=1 || TuckHotkeyKey[0]<'A' || TuckHotkeyKey[0]>'Z')TuckHotkeyKey="T";
         if(TuckHotkeyModifiers is not ("Ctrl+Alt" or "Ctrl+Shift" or "Alt+Shift"))TuckHotkeyModifiers="Ctrl+Alt";
+        if(QuickAnswerKey is not {Length:1} || QuickAnswerKey[0] is <'A' or >'Z')QuickAnswerKey="Q";
+        if(QuickAnswerModifiers is not ("Ctrl+Alt" or "Ctrl+Shift" or "Alt+Shift"))QuickAnswerModifiers="Ctrl+Alt";
+        if(!QuickAnswer.Durations.Contains(QuickAnswerSeconds))QuickAnswerSeconds=QuickAnswer.DefaultSeconds;
         Width=ClampClosedWidth(Width); Height=Clamp(Height,28,72,32); Radius=Clamp(Radius,0,40,16);
         Horizontal=Clamp(Horizontal,0,100,50); Top=Clamp(Top,0,3000,0); Opacity=Clamp(Opacity,.65,1,1);
         AnimationMs=Clamp(AnimationMs,0,600,420);

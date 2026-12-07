@@ -43,6 +43,9 @@ public sealed partial class OverlayWindow
     private readonly Dictionary<TextBlock,MarqueeLabel> marqueeLabels=new();
     private ImageSource? tintedArtwork;
     private const int HotkeyId=0x4C55,VisibilityHotkeyId=0x4C56,TuckHotkeyId=0x4C57;
+    private const int QuickAnswerHotkeyId=0x4C58;
+    private bool quickAnswerHotkeyRegistered;
+    internal string QuickAnswerHotkeyError {get;private set;}="";
     internal string TuckHotkeyError {get;private set;}="";
     internal string VisibilityHotkeyError {get;private set;}="";
     internal bool HasVisibilityHotkey=>visibilityHotkeyRegistered;
@@ -78,11 +81,21 @@ public sealed partial class OverlayWindow
         if(hotkeyRegistered)UnregisterHotKey(hwnd,HotkeyId);
         if(visibilityHotkeyRegistered)UnregisterHotKey(hwnd,VisibilityHotkeyId);
         if(tuckHotkeyRegistered)UnregisterHotKey(hwnd,TuckHotkeyId);
+        if(quickAnswerHotkeyRegistered)UnregisterHotKey(hwnd,QuickAnswerHotkeyId);
+        quickAnswerHotkeyRegistered=false;
         hotkeyRegistered=visibilityHotkeyRegistered=tuckHotkeyRegistered=false;HotkeyError=HotkeyPolicy.Conflict(app.Settings,"Panel");VisibilityHotkeyError=HotkeyPolicy.Conflict(app.Settings,"Visibility");TuckHotkeyError=HotkeyPolicy.Conflict(app.Settings,"Tuck");
         static uint Modifiers(string value)=>value switch{"Ctrl+Shift"=>6u,"Alt+Shift"=>5u,_=>3u};
         if(app.Settings.HotkeyEnabled && HotkeyError.Length==0){hotkeyRegistered=RegisterConfiguredHotkey(hwnd,HotkeyId,Modifiers(app.Settings.HotkeyModifiers)|0x4000,(uint)app.Settings.HotkeyKey[0]);if(!hotkeyRegistered)HotkeyError="Open / close hotkey is in use. Choose another combination in Settings.";}
         if(app.Settings.VisibilityHotkeyEnabled && VisibilityHotkeyError.Length==0){visibilityHotkeyRegistered=RegisterConfiguredHotkey(hwnd,VisibilityHotkeyId,Modifiers(app.Settings.VisibilityHotkeyModifiers)|0x4000,(uint)app.Settings.VisibilityHotkeyKey[0]);if(!visibilityHotkeyRegistered)VisibilityHotkeyError="Hide / show hotkey is in use. Choose another combination in Settings.";}
         if(app.Settings.TuckHotkeyEnabled && TuckHotkeyError.Length==0){tuckHotkeyRegistered=RegisterConfiguredHotkey(hwnd,TuckHotkeyId,Modifiers(app.Settings.TuckHotkeyModifiers)|0x4000,(uint)app.Settings.TuckHotkeyKey[0]);if(!tuckHotkeyRegistered)TuckHotkeyError="Tuck hotkey is in use. Choose another combination in Settings.";}
+        var s=app.Settings;
+        QuickAnswerHotkeyError=HotkeyPolicy.QuickAnswerConflict(s);
+        if(s.QuickAnswerEnabled && QuickAnswerHotkeyError.Length==0)
+        {
+            quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,Modifiers(s.QuickAnswerModifiers)|0x4000,(uint)s.QuickAnswerKey[0]);
+            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Quick Answer shortcut is in use. Choose another combination in Settings.";
+        }
+        if(!s.QuickAnswerEnabled)CloseQuickAnswer();
     }
 
     private void AutomaticActivity(string kind,string heading,string detail)
