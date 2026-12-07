@@ -173,14 +173,14 @@ internal static class ModPhone
         if (mac.Length > 0 && Lookup(mac) is string cached && !nearby.Contains(cached)) nearby.Add(cached);
         // An answer on port 5555 isn't proof it's this phone: DHCP may have given its old IP to another
         // device. If the MAC differs, accept it only when adb confirms the phone's serial number (the phone
-        // itself with a new Wi-Fi MAC, which then gets re-learned). Without a saved serial yet (learned on
-        // the next Wi-Fi or cable connect), accept it unless the phone's MAC is seen at another address.
+        // itself with a new Wi-Fi MAC, which then gets re-learned). With no serial to compare, don't guess.
+        bool unsure = false;
         var lan = Task.Run(async () =>
         {
             if (await FirstOpen(nearby, 1200) is not string ip) return null;
             if (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) return ip;
-            if (Serial.Length > 0) return IsThisPhone(adb, ip) ? ip : null;
-            return Lookup(mac) is string elsewhere && elsewhere != ip ? null : ip;
+            if (Serial.Length > 0 && IsThisPhone(adb, ip)) return ip;
+            unsure = true; return null;
         });
         var away = Remote.Length > 0 ? FirstOpen(new[] { Remote }, 3000) : Task.FromResult<string?>(null);
         var cable = await usb;
@@ -200,6 +200,7 @@ internal static class ModPhone
             if (await FirstOpen(new[] { found }, 1500) is string ok) { Remember("ip", ok); return new Route("wifi", ok); }
             Problem = "Your phone is on this Wi-Fi, but wireless debugging is off (it resets when the phone restarts). Plug it in by USB once.";
         }
+        if (unsure && Problem.Length == 0) Problem = "Something else answered at your phone's old address. Plug the phone in by USB once so NabyScape can recognise it again.";
         return null;
     }
 
@@ -403,14 +404,14 @@ internal static class ModPhone
         }
         var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
         if (ip.Success && WiFi && !Away && !Cable) Remember("ip", ip.Groups[1].Value);
-        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
-        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
+        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later, and its
+        // serial number (Wi-Fi or Tailscale) so a changed MAC can be told apart from another device.
+        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success)
         {
-            string address = ip.Groups[1].Value;
-            string adb = adbPath;
+            string address = ip.Groups[1].Value, adb = adbPath; bool away = Away;
             Task.Run(() =>
             {
-                if (MacOf(address) is string mac && Mac != mac) Remember("mac", mac);
+                if (!away && MacOf(address) is string mac && Mac != mac) Remember("mac", mac);
                 if (Serial.Length == 0 && RunAdb(adb, $"-s {address}:5555 shell getprop ro.serialno", 3000).Trim() is { Length: > 0 } id && !id.Contains(' ')) Remember("serial", id);
             });
         }
