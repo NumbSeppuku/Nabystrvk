@@ -39,7 +39,8 @@ internal static class ModPhone
     public static bool Shown { get; private set; }
     public static string Device { get; private set; } = "";
     public static string Problem { get; private set; } = "";
-    public static double Ratio { get; private set; } = 1080.0 / 2340.0;   // Galaxy A34; read from the phone when possible
+    // Width/height of the phone's screen, learned from the mirror's first frame (Galaxy A34 until then).
+    public static double Ratio { get; private set; } = double.TryParse(Get("ratio"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) && r > 0.2 && r <= 1 ? r : 1080.0 / 2340.0;
 
     // ── options ──
     private static Dictionary<string, string> Options
@@ -64,24 +65,51 @@ internal static class ModPhone
     public static bool Audio => Get("audio", "1") == "1";
 
     // ── finding scrcpy ──
+    private static string? exe;
     public static string? Exe
     {
         get
         {
-            string configured = Get("path");
-            if (configured.Length > 0 && File.Exists(configured)) return configured;
-            foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
-                try { var candidate = Path.Combine(dir.Trim(), "scrcpy.exe"); if (dir.Trim().Length > 0 && File.Exists(candidate)) return candidate; } catch { }
-            var packages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Packages");
-            try
-            {
-                foreach (var package in Directory.GetDirectories(packages, "Genymobile.scrcpy*"))
-                    if (Directory.GetFiles(package, "scrcpy.exe", SearchOption.AllDirectories).OrderByDescending(f => f).FirstOrDefault() is string found) return found;
-            }
-            catch { }
-            return null;
+            if (exe != null && File.Exists(exe) && (Get("path").Length == 0 || exe == Get("path"))) return exe;
+            return exe = FindExe();
         }
     }
+
+    private static string? FindExe()
+    {
+        string configured = Get("path");
+        if (configured.Length > 0 && File.Exists(configured)) return configured;
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            try { var candidate = Path.Combine(dir.Trim(), "scrcpy.exe"); if (dir.Trim().Length > 0 && File.Exists(candidate)) return candidate; } catch { }
+        var packages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Packages");
+        try
+        {
+            foreach (var package in Directory.GetDirectories(packages, "Genymobile.scrcpy*"))
+                if (Directory.GetFiles(package, "scrcpy.exe", SearchOption.AllDirectories).OrderByDescending(f => f).FirstOrDefault() is string found) return found;
+        }
+        catch { }
+        return null;
+    }
+
+    private static string AdbOf(string scrcpy) { var adb = Path.Combine(Path.GetDirectoryName(scrcpy)!, "adb.exe"); return File.Exists(adb) ? adb : ""; }
+
+    private static string RunAdb(string adb, string arguments, int timeoutMs)
+    {
+        if (adb.Length == 0) return "";
+        try
+        {
+            var info = new ProcessStartInfo(adb, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using var p = Process.Start(info)!;
+            var output = p.StandardOutput.ReadToEndAsync(); var error = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return ""; }
+            return (output.Wait(500) ? output.Result : "") + (error.Wait(500) ? error.Result : "");
+        }
+        catch { return ""; }
+    }
+
+    // Starts adb's background server ahead of time (it outlives NabyScape and is shared with scrcpy),
+    // so connecting doesn't pay for it.
+    public static void Warm() { if (Exe is string scrcpy) Task.Run(() => RunAdb(AdbOf(scrcpy), "start-server", 8000)); }
 
     // ── start / stop ──
     public static bool Finding { get; private set; }
@@ -89,40 +117,145 @@ internal static class ModPhone
     // the phone can't be found on this network.
     public static string Remote => Get("remote");
     public static bool Away { get; private set; }
-    private static string target = "";
     // A phone on the USB cable wins over Wi-Fi: it works on any network (e.g. one that blocks Tailscale).
     public static bool Cable { get; private set; }
+    // The mirror dropped (cable pulled, Wi-Fi lost…) and is coming back on its own.
+    public static bool Reconnecting { get; private set; }
 
-    private static DateTime startedAt;
+    private sealed record Route(string Kind, string Address);   // usb (serial) · wifi (IP) · away (Tailscale host)
+
+    private static readonly Stopwatch clock = new();
     private static Rect startBounds;
-    private static int retries;
+    private static bool framed, everFramed;   // this attempt / since Start()
+    private static int failures;      // drops/failed attempts since the last frame
+    private static int generation;    // bumped by Start/Stop so a pending reconnect knows it's stale
+    private static bool exitHooked;
+    private static readonly int[] Backoff = { 500, 1000, 2000, 3000, 5000, 5000 };
 
-    public static async void Start(Rect bounds) => await StartAsync(bounds, false);
-
-    private static async Task StartAsync(Rect bounds, bool retry)
+    public static async void Start(Rect bounds)
     {
         if (Running || Finding) return;
-        if (!retry) retries = 0;
-        startedAt = DateTime.Now; startBounds = bounds;
+        failures = 0; everFramed = false; generation++;
+        await StartAsync(bounds, generation);
+    }
+
+    private static async Task StartAsync(Rect bounds, int gen)
+    {
+        if (Running || Finding || gen != generation) return;
+        clock.Restart(); startBounds = bounds; framed = false;
         Problem = ""; Device = ""; Window = IntPtr.Zero; Shown = false;
         lock (logLock) log.Clear();
-        if (Exe is not string exe) { Problem = "scrcpy isn't installed."; Changed?.Invoke(); return; }
-        target = Get("ip"); Away = false;
-        Cable = WiFi && await Task.Run(() => UsbAttached(exe));
-        // Wi-Fi: the router may have given the phone a new IP, so look it up by MAC first.
-        if (Cable) { }
-        else if (WiFi && Mac.Length > 0)
+        if (Exe is not string scrcpy) { Problem = "scrcpy isn't installed."; Reconnecting = false; Changed?.Invoke(); return; }
+        Finding = true; Changed?.Invoke();
+        Route? route;
+        try { route = await Task.Run(() => FindRoute(scrcpy)); }
+        finally { Finding = false; }
+        if (gen != generation || Running) { Changed?.Invoke(); return; }
+        if (route == null) { Failed(gen, Problem.Length > 0 ? Problem : WiFi ? "Couldn't reach your phone by cable, Wi-Fi or Tailscale. Is it on and online?" : "No phone found. Plug it in by USB and make sure USB debugging is on.", !everFramed); return; }
+        Cable = WiFi && route.Kind == "usb"; Away = route.Kind == "away";
+        Note($"route {route.Kind} {route.Address} found after {clock.ElapsedMilliseconds} ms");
+        if (!exitHooked && Application.Current != null) { exitHooked = true; Application.Current.Exit += (_, _) => Stop(); }
+        try { Launch(scrcpy, route, bounds); }
+        catch (Exception ex) { Problem = "Couldn't start scrcpy: " + ex.Message; Reconnecting = false; }
+        Changed?.Invoke();
+    }
+
+    // Probes every way to the phone at once and takes the best that answers: cable, then
+    // this Wi-Fi, then Tailscale. Only when all of those fail does it search the network.
+    private static async Task<Route?> FindRoute(string scrcpy)
+    {
+        string adb = AdbOf(scrcpy);
+        var usb = Task.Run(() => { RunAdb(adb, "start-server", 8000); return UsbSerial(adb); });
+        if (!WiFi) return await usb is string only ? new Route("usb", only) : Problem.Length > 0 ? null : new Route("usb", "");
+        string known = Get("ip"), mac = Mac;
+        var nearby = new List<string>();
+        if (known.Length > 0) nearby.Add(known);
+        if (mac.Length > 0 && Lookup(mac) is string cached && !nearby.Contains(cached)) nearby.Add(cached);
+        // An answer on port 5555 isn't proof it's this phone: DHCP may have given its old IP to another
+        // device. If the MAC differs, accept it only when adb confirms the phone's serial number (the phone
+        // itself with a new Wi-Fi MAC, which then gets re-learned). With no serial to compare, don't guess.
+        bool unsure = false;
+        var lan = Task.Run(async () =>
         {
-            Finding = true; Changed?.Invoke();
-            string? found = await Task.Run(() => FindByMac(Mac));
-            Finding = false;
-            if (found != null) { target = found; if (found != Get("ip")) Set("ip", found); }
-            else if (Remote.Length > 0) { target = Remote; Away = true; }   // not on this network: go through Tailscale
-            else if (Get("ip").Length == 0) { Problem = "Couldn't find your phone on this network. Is its Wi-Fi on?"; Changed?.Invoke(); return; }
+            if (await FirstOpen(nearby, 1200) is not string ip) return null;
+            if (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) return ip;
+            if (Serial.Length > 0 && IsThisPhone(adb, ip)) return ip;
+            unsure = true; return null;
+        });
+        var away = Remote.Length > 0 ? FirstOpen(new[] { Remote }, 3000) : Task.FromResult<string?>(null);
+        var cable = await usb;
+        if (Problem.Length > 0) return null;
+        if (cable is string serial)
+        {
+            KeepWifiReady(adb, serial);
+            return new Route("usb", serial);
         }
-        else if (WiFi && target.Length == 0 && Remote.Length > 0) { target = Remote; Away = true; }
-        if (Running) return;
-        await Task.Run(() => ReadRatio(exe));
+        // This Wi-Fi beats Tailscale, but once Tailscale has answered, only wait a moment longer for it.
+        if (await Task.WhenAny(lan, away) == away && away.Result != null) await Task.WhenAny(lan, Task.Delay(300));
+        if (lan.IsCompleted && lan.Result is string ip) { if (ip != known) Remember("ip", ip); return new Route("wifi", ip); }
+        if (await away is string host) return new Route("away", host);
+        if (await lan is string late) { if (late != known) Remember("ip", late); return new Route("wifi", late); }
+        if (mac.Length > 0 && FindByMac(mac) is string found)
+        {
+            if (await FirstOpen(new[] { found }, 1500) is string ok) { Remember("ip", ok); return new Route("wifi", ok); }
+            Problem = "Your phone is on this Wi-Fi, but wireless debugging is off (it resets when the phone restarts). Plug it in by USB once.";
+        }
+        if (unsure && Problem.Length == 0) Problem = "Couldn't confirm it's your phone at its usual Wi-Fi address (its network ID changed). Plug it in by USB once so NabyScape can recognise it again.";
+        return null;
+    }
+
+    public static string Serial => Get("serial");
+    private static bool IsThisPhone(string adb, string ip)
+    {
+        RunAdb(adb, $"connect {ip}:5555", 4000);
+        return RunAdb(adb, $"-s {ip}:5555 shell getprop ro.serialno", 3000).Trim() == Serial;
+    }
+
+    // On the cable in Wi-Fi mode: make sure the phone also listens on Wi-Fi (port 5555) and
+    // remember its Wi-Fi address, so pulling the cable hands over to Wi-Fi instead of failing.
+    private static void KeepWifiReady(string adb, string serial)
+    {
+        if (Serial != serial) Remember("serial", serial);
+        if (!RunAdb(adb, $"-s {serial} shell getprop service.adb.tcp.port", 3000).Trim().StartsWith("5555"))
+        {
+            RunAdb(adb, $"-s {serial} tcpip 5555", 5000);
+            RunAdb(adb, $"-s {serial} wait-for-usb-device", 8000);
+        }
+        string wlan = RunAdb(adb, $"-s {serial} shell ip addr show wlan0", 3000);
+        var inet = Regex.Match(wlan, @"inet (\d{1,3}(?:\.\d{1,3}){3})/");
+        if (inet.Success && inet.Groups[1].Value != Get("ip")) Remember("ip", inet.Groups[1].Value);
+        var ether = Regex.Match(wlan, @"link/ether ([0-9a-f]{2}(?::[0-9a-f]{2}){5})", RegexOptions.IgnoreCase);
+        if (inet.Success && ether.Success && ether.Groups[1].Value.ToLowerInvariant() != Mac) Remember("mac", ether.Groups[1].Value.ToLowerInvariant());   // only while on Wi-Fi: that's the MAC the network sees
+    }
+
+    private static async Task<string?> FirstOpen(IEnumerable<string> hosts, int timeoutMs)
+    {
+        var tries = hosts.Select(async host => await Open(host, timeoutMs) ? host : null).ToList();
+        while (tries.Count > 0)
+        {
+            var done = await Task.WhenAny(tries); tries.Remove(done);
+            if (done.Result is string host) return host;
+        }
+        return null;
+    }
+
+    private static async Task<bool> Open(string host, int timeoutMs)
+    {
+        try
+        {
+            using var cancel = new System.Threading.CancellationTokenSource(timeoutMs);
+            using var client = new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync(host, 5555, cancel.Token);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static void Launch(string scrcpy, Route route, Rect bounds)
+    {
+        // Encode at the size the mirror is shown (long side, 16-px aligned): far less for the phone
+        // to encode and the PC to decode than the full 2340-px screen, so less lag at the same sharpness.
+        int size = Math.Max(720, (int)Math.Ceiling(Math.Max(bounds.Width, bounds.Height) / 16) * 16);
         var args = new List<string>
         {
             "--window-borderless", "--always-on-top", $"--window-title=\"{WindowTitle}\"", "--stay-awake",
@@ -130,65 +263,157 @@ internal static class ModPhone
         };
         if (ScreenOff) args.Add("--turn-screen-off");
         if (!Audio) args.Add("--no-audio");
-        if (WiFi && !Cable) args.Add(target.Length > 0 ? "--tcpip=" + target : "--tcpip");
-        if (Away) args.AddRange(new[] { "--video-bit-rate=4M", "--max-size=1280", "--max-fps=45" });   // lighter stream over the internet
-        else args.Add("--select-usb");
-        try
+        switch (route.Kind)
         {
-            var info = new ProcessStartInfo(exe, string.Join(" ", args))
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                WorkingDirectory = Path.GetDirectoryName(exe)!
-            };
-            var started = Process.Start(info)!;
-            started.EnableRaisingEvents = true;
-            started.OutputDataReceived += (_, e) => Read(e.Data);
-            started.ErrorDataReceived += (_, e) => Read(e.Data);
-            started.Exited += (_, _) => Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (!ReferenceEquals(process, started)) return;
-                Window = IntPtr.Zero; Shown = false;
-                if (started.ExitCode != 0)   // keep scrcpy's own output for troubleshooting
-                    try { lock (logLock) File.WriteAllLines(Path.Combine(Path.GetDirectoryName(OptionsPath)!, "mod-phone-last.log"), log.Prepend(info.Arguments).Append("exit " + started.ExitCode)); } catch { }
-                // scrcpy sometimes crashes (a Windows exception code, not an error exit) just as
-                // the video starts; start it again quietly a couple of times before giving up.
-                if (started.ExitCode < 0 && retries < 2 && DateTime.Now - startedAt < TimeSpan.FromSeconds(20))
-                {
-                    retries++; process = null; Changed?.Invoke();
-                    _ = StartAsync(startBounds, true);
-                    return;
-                }
-                if (Problem.Length == 0 && started.ExitCode != 0) Problem = Explain() ?? "scrcpy stopped (code " + started.ExitCode + ").";
-                Changed?.Invoke();
-            }));
-            started.BeginOutputReadLine(); started.BeginErrorReadLine();
-            process = started;
-            if (Application.Current != null) Application.Current.Exit += (_, _) => Stop();
+            case "usb":    // plenty of bandwidth: full frame rate, generous bitrate
+                args.Add(route.Address.Length > 0 ? "--serial=" + route.Address : "--select-usb");
+                args.AddRange(new[] { "--video-bit-rate=16M", "--max-size=" + size });
+                break;
+            case "wifi":
+                args.AddRange(new[] { "--tcpip=" + route.Address, "--video-bit-rate=8M", "--max-size=" + size, "--max-fps=60" });
+                break;
+            default:       // over the internet: lighter stream
+                args.AddRange(new[] { "--tcpip=" + route.Address, "--video-bit-rate=4M", "--max-size=" + Math.Min(size, 1280), "--max-fps=45" });
+                break;
         }
-        catch (Exception ex) { Problem = "Couldn't start scrcpy: " + ex.Message; }
-        Changed?.Invoke();
+        var info = new ProcessStartInfo(scrcpy, string.Join(" ", args))
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Path.GetDirectoryName(scrcpy)!
+        };
+        adbPath = AdbOf(scrcpy); serial = route.Kind == "usb" ? route.Address : route.Address + ":5555";
+        var started = Process.Start(info)!;
+        KillWithUs(started);
+        started.EnableRaisingEvents = true;
+        started.OutputDataReceived += (_, e) => Read(e.Data);
+        started.ErrorDataReceived += (_, e) => Read(e.Data);
+        started.Exited += (_, _) => OnUi(() => Exited(started, info.Arguments));
+        started.BeginOutputReadLine(); started.BeginErrorReadLine();
+        process = started;
+    }
+
+    // Android 16 only sends video once something on screen changes, so a still screen could leave
+    // the mirror empty for up to a minute. Blinking the status-bar clock is a change it can send.
+    private static string adbPath = "", serial = "";
+    private static void Nudge()
+    {
+        int gen = generation; string adb = adbPath, device = serial;
+        if (adb.Length == 0 || device.Length == 0) return;
+        Task.Run(async () =>
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                await Task.Delay(i == 0 ? 250 : 1500);
+                if (framed || gen != generation) return;
+                RunAdb(adb, $"-s {device} shell \"cmd statusbar send-disable-flag clock; cmd statusbar send-disable-flag none\"", 3000);
+                Note("nudged the phone for its first frame");
+            }
+        });
+    }
+
+    private static void Exited(Process started, string arguments)
+    {
+        if (!ReferenceEquals(process, started)) { started.Dispose(); return; }
+        int code = started.ExitCode;
+        process = null; Window = IntPtr.Zero; Shown = false; started.Dispose();
+        if (code != 0)   // keep scrcpy's own output for troubleshooting
+            try { lock (logLock) File.WriteAllLines(Path.Combine(Path.GetDirectoryName(OptionsPath)!, "mod-phone-last.log"), log.Prepend(arguments).Append("exit " + code)); } catch { }
+        if (code == 0) { Reconnecting = false; Changed?.Invoke(); return; }   // closed on purpose
+        string all; lock (logLock) all = string.Join("\n", log);
+        // Things another try won't fix: the phone wants a tap, or scrcpy rejected its options.
+        bool hopeless = Regex.IsMatch(all, @"unauthorized|Multiple .*devices|At most one|Unrecognized option|unknown option", RegexOptions.IgnoreCase)
+            || (!everFramed && Regex.IsMatch(all, @"Could not find any ADB device|device not found", RegexOptions.IgnoreCase));
+        Failed(generation, Explain() ?? "scrcpy stopped (code " + code + ").", hopeless);
+    }
+
+    // Comes back by itself (re-checking cable, Wi-Fi and Tailscale) after a drop, a handful of times
+    // with growing pauses, unless Stop() was pressed in between. A first connect that never showed
+    // the phone only gets two quick retries (scrcpy sometimes crashes just as the video starts).
+    private static void Failed(int gen, string problem, bool hopeless)
+    {
+        failures++;
+        if (hopeless || failures > (everFramed ? Backoff.Length : 2) || gen != generation)
+        {
+            Reconnecting = false; Problem = problem; Changed?.Invoke();
+            return;
+        }
+        Reconnecting = true; Problem = ""; Changed?.Invoke();
+        int delay = framed && failures == 1 ? 300 : Backoff[failures - 1];
+        Task.Delay(delay).ContinueWith(_ => OnUi(() => { if (gen == generation) _ = StartAsync(startBounds, gen); }));
     }
 
     public static void Stop()
     {
+        generation++; Reconnecting = false;
         var running = process; process = null; Window = IntPtr.Zero; Shown = false;
         try { if (running is { HasExited: false }) running.Kill(true); } catch { }
         Changed?.Invoke();
+    }
+
+    private static void OnUi(Action action) { if (Application.Current?.Dispatcher is Dispatcher d) d.BeginInvoke(action); else action(); }
+    private static void Remember(string key, string value) => OnUi(() => { if (Get(key) != value) Set(key, value); });
+    private static void Note(string line) { lock (logLock) log.Add("NabyScape: " + line); }
+
+    // scrcpy belongs to NabyScape: if the island quits or crashes, Windows closes the mirror too.
+    // (adb's shared server may break away and keep running, so the next connect is quick.)
+    private static IntPtr job;
+    private static void KillWithUs(Process child)
+    {
+        try
+        {
+            if (job == IntPtr.Zero)
+            {
+                var limits = new JobLimits { LimitFlags = 0x2000 | 0x1000 };   // KILL_ON_JOB_CLOSE | SILENT_BREAKAWAY_OK
+                var created = CreateJobObject(IntPtr.Zero, null);
+                if (created == IntPtr.Zero || !SetInformationJobObject(created, 9, ref limits, Marshal.SizeOf<JobLimits>())) { Note("no job object: error " + Marshal.GetLastWin32Error()); return; }
+                job = created;
+            }
+            if (!AssignProcessToJobObject(job, child.Handle)) Note("scrcpy not tied to NabyScape: error " + Marshal.GetLastWin32Error());
+        }
+        catch { }
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateJobObject(IntPtr attributes, string? name);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JobLimits info, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobLimits   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize; public uint ActiveProcessLimit;
+        public UIntPtr Affinity; public uint PriorityClass, SchedulingClass;
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
     }
 
     private static void Read(string? line)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
         lock (logLock) { log.Add(line); if (log.Count > 80) log.RemoveAt(0); }
+        if (line.Contains("Renderer:", StringComparison.OrdinalIgnoreCase) && !framed) Nudge();
         var device = Regex.Match(line, @"Device: \[[^\]]*\]\s*(.+?)\s*(?:\(Android|$)");
         if (device.Success) { Device = device.Groups[1].Value.Trim(); Notify(); }
-        var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
-        if (ip.Success && WiFi && !Away && !Cable) { string address = ip.Groups[1].Value; Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Get("ip") != address) Set("ip", address); })); }
-        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
-        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
+        // The first decoded frame: the mirror is live. Its shape also gives the phone's screen ratio.
+        var texture = Regex.Match(line, @"Texture[^:]*:\s*(\d+)x(\d+)");
+        if (texture.Success)
         {
-            string address = ip.Groups[1].Value;
-            Task.Run(() => { if (MacOf(address) is string mac) Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Mac != mac) Set("mac", mac); })); });
+            if (!framed) { framed = everFramed = true; Note($"first frame after {clock.ElapsedMilliseconds} ms"); }
+            OnUi(() => { failures = 0; Reconnecting = false; });
+            double w = double.Parse(texture.Groups[1].Value), h = double.Parse(texture.Groups[2].Value), ratio = Math.Min(w, h) / Math.Max(w, h);
+            if (w > 0 && h > 0 && Math.Abs(ratio - Ratio) > 0.01) { Ratio = ratio; Remember("ratio", ratio.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)); }
+            Notify();
+        }
+        var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
+        if (ip.Success && WiFi && !Away && !Cable) Remember("ip", ip.Groups[1].Value);
+        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later, and its
+        // serial number (Wi-Fi or Tailscale) so a changed MAC can be told apart from another device.
+        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success)
+        {
+            string address = ip.Groups[1].Value, adb = adbPath; bool away = Away;
+            Task.Run(() =>
+            {
+                if (!away && MacOf(address) is string mac && Mac != mac) Remember("mac", mac);
+                if (Serial.Length == 0 && RunAdb(adb, $"-s {address}:5555 shell getprop ro.serialno", 3000).Trim() is { Length: > 0 } id && !id.Contains(' ')) Remember("serial", id);
+            });
         }
         if (line.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) && Explain() is string why) { Problem = why; Notify(); }
     }
@@ -199,7 +424,7 @@ internal static class ModPhone
     {
         string all; lock (logLock) all = string.Join("\n", log);
         if (all.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)) return "Tap \"Allow\" on the USB debugging pop-up on your phone, then try again.";
-        if (Regex.IsMatch(all, @"Could not find any ADB device|No device|device not found", RegexOptions.IgnoreCase))
+        if (Regex.IsMatch(all, @"Could not find any ADB device|No device|device not found|Could not connect", RegexOptions.IgnoreCase))
             return WiFi ? "Phone not found on Wi-Fi. Plug it in by USB once and press Show my phone (it switches to Wi-Fi), or check the IP." : "No phone found. Plug it in by USB and make sure USB debugging is on.";
         if (Regex.IsMatch(all, @"Multiple .*devices", RegexOptions.IgnoreCase)) return "More than one phone/emulator is connected. Unplug the others.";
         if (all.Contains("Device disconnected", StringComparison.OrdinalIgnoreCase)) return "Phone disconnected.";
@@ -229,13 +454,10 @@ internal static class ModPhone
 
     private static string? Lookup(string mac) => ArpTable().FirstOrDefault(pair => pair.Value == mac).Key;
 
-    // Checks the ARP cache; if the phone isn't there, pings every address on this
-    // PC's local /24 networks (which makes Windows learn their MACs) and checks again.
+    // Last resort when the phone answers nowhere: pings every address on this PC's local /24
+    // networks (which makes Windows learn their MACs) and looks for the phone's MAC.
     public static string? FindByMac(string mac)
     {
-        string? known = Get("ip");
-        if (known.Length > 0 && Lookup(mac) == known && Reachable(known)) return known;
-        if (Lookup(mac) is string cached && Reachable(cached)) return cached;
         var prefixes = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
             .SelectMany(n => n.GetIPProperties().UnicastAddresses)
@@ -248,49 +470,21 @@ internal static class ModPhone
             {
                 try { using var ping = new System.Net.NetworkInformation.Ping(); await ping.SendPingAsync($"{prefix}.{i}", 500); } catch { }
             })).ToArray();
-            try { Task.WaitAll(pings, 8000); } catch { }
+            try { Task.WaitAll(pings, 3000); } catch { }
             if (Lookup(mac) is string found) return found;
         }
         return null;
     }
 
-    private static bool Reachable(string ip)
+    // Serial of a phone on the USB cable. adb on Windows doesn't print "usb:" in its listing, so tell
+    // cables apart by name: network devices are host:port or mDNS names, emulators are emulator-N.
+    // More than one phone on cables: don't guess which one to show.
+    private static string? UsbSerial(string adb)
     {
-        try { using var ping = new System.Net.NetworkInformation.Ping(); return ping.Send(ip, 700).Status == System.Net.NetworkInformation.IPStatus.Success; }
-        catch { return false; }
-    }
-
-    // A real phone on USB ("usb:" in adb's long listing; emulators have none).
-    private static bool UsbAttached(string exe)
-    {
-        try
-        {
-            var adb = Path.Combine(Path.GetDirectoryName(exe)!, "adb.exe");
-            if (!File.Exists(adb)) return false;
-            var info = new ProcessStartInfo(adb, "devices -l") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            using var p = Process.Start(info)!;
-            string output = p.StandardOutput.ReadToEnd();
-            if (!p.WaitForExit(3000)) { try { p.Kill(); } catch { } return false; }
-            return output.Split((char)10).Any(line => Regex.IsMatch(line, @"^\S+\s+device\s.*usb:"));
-        }
-        catch { return false; }
-    }
-
-    // "Physical size: 1080x2340" → width/height ratio for the docked window.
-    private static void ReadRatio(string exe)
-    {
-        try
-        {
-            var adb = Path.Combine(Path.GetDirectoryName(exe)!, "adb.exe");
-            if (!File.Exists(adb)) return;
-            string serial = WiFi && !Cable && target.Length > 0 ? "-s " + target + ":5555" : "-d";   // never ask an emulator
-            var info = new ProcessStartInfo(adb, serial + " shell wm size") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            using var p = Process.Start(info)!;
-            if (!p.WaitForExit(1500)) { try { p.Kill(); } catch { } return; }
-            var m = Regex.Matches(p.StandardOutput.ReadToEnd(), @"(\d{3,5})x(\d{3,5})").LastOrDefault();
-            if (m != null) { double w = double.Parse(m.Groups[1].Value), h = double.Parse(m.Groups[2].Value); if (w > 0 && h > 0) Ratio = Math.Min(w, h) / Math.Max(w, h); }
-        }
-        catch { }
+        var phones = RunAdb(adb, "devices", 4000).Split('\n').Select(l => Regex.Match(l, @"^(\S+)\s+device\b")).Where(m => m.Success).Select(m => m.Groups[1].Value)
+            .Where(s => !s.Contains(':') && !s.Contains("._adb") && !s.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+        if (phones.Count > 1) Problem = "More than one phone is plugged in. Unplug the others.";
+        return phones.Count == 1 ? phones[0] : null;
     }
 
     // ── window placement ──
@@ -454,9 +648,10 @@ public sealed partial class OverlayWindow
     {
         bool want = expanded && activePage == "phone" && modPhoneWanted;
         var bounds = want ? ModPhoneBounds() : null;
-        if (!ModPhone.Running) { modPhoneHiddenSince = null; ModPhoneFrameTick(false); return; }
-        ModPhone.Place(bounds);
-        ModPhoneFrameTick(bounds != null && ModPhone.Shown);
+        // Reconnecting/finding count as connected here, so a drop doesn't restart the hidden countdown.
+        if (!ModPhone.Running && !ModPhone.Reconnecting && !ModPhone.Finding) { modPhoneHiddenSince = null; ModPhoneFrameTick(false); return; }
+        if (ModPhone.Running) ModPhone.Place(bounds);
+        ModPhoneFrameTick(bounds != null && ModPhone.Running && ModPhone.Shown);
         if (bounds != null) modPhoneHiddenSince = null;
         else
         {
@@ -507,6 +702,7 @@ public sealed partial class OverlayWindow
     private FrameworkElement BuildPhonePage()
     {
         ModPhoneEnsureTimer();
+        ModPhone.Warm();
         var page = new StackPanel();
 
         // Header: "Phone" + live status on the right.
@@ -523,7 +719,7 @@ public sealed partial class OverlayWindow
         {
             body.Children.Clear();
             bool installed = ModPhone.Exe != null, running = ModPhone.Running;
-            state.Text = ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device + (ModPhone.Away ? " · away" : ModPhone.Cable ? " · cable" : "") : ModPhone.Away ? "Connecting through Tailscale…" : "Connecting…") : "Not connected";
+            state.Text = ModPhone.Reconnecting && !running ? "Reconnecting…" : ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device + (ModPhone.Away ? " · away" : ModPhone.Cable ? " · cable" : "") : ModPhone.Away ? "Connecting through Tailscale…" : "Connecting…") : "Not connected";
             state.Foreground = running && ModPhone.Device.Length > 0 ? UI.Brush(CalendarAccent) : UI.Muted;
 
             // Main action
@@ -534,7 +730,7 @@ public sealed partial class OverlayWindow
                 copy.Background = Brushes.White; copy.Content = new TextBlock { Text = "Copy install command", Foreground = Brushes.Black, FontWeight = FontWeights.SemiBold };
                 copy.Margin = new Thickness(0, 0, 8, 6); actions.Children.Add(copy);
             }
-            else if (!running)
+            else if (!running && !ModPhone.Reconnecting)
             {
                 var show = UI.Button("Show my phone", () => { modPhoneWanted = true; if (ModPhoneBounds() is Rect r) ModPhone.Start(r); else ModPhone.Start(new Rect(100, 100, 420, 900)); }, true);
                 show.Background = Brushes.White; show.Content = new TextBlock { Text = "Show my phone", Foreground = Brushes.Black, FontWeight = FontWeights.SemiBold };
