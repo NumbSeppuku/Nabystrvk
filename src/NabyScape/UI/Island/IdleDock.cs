@@ -56,6 +56,7 @@ public sealed partial class OverlayWindow
         var dateRoom=ClosedClockLayout.Date(clockSlot??ClosedClockSlot.Leading,ClosedContentWidth-compact.Padding.Left-compact.Padding.Right,compactClock.ActualWidth);
         idleDate.MaxWidth=dateRoom.MaxWidth;idleDate.HorizontalAlignment=dateRoom.Leading?HorizontalAlignment.Left:HorizontalAlignment.Center;idleDate.TextAlignment=dateRoom.Leading?TextAlignment.Left:TextAlignment.Center;
         idleDate.Visibility=idleClosed && app.Settings.ShowDate && compactClock.Visibility==Visibility.Visible && dateRoom.Visible?Visibility.Visible:Visibility.Collapsed;
+        ModRefreshAgentStatus(ClosedContentWidth-compact.Padding.Left-compact.Padding.Right); // MOD: Capy agent status replaces the idle date
         if(idleDate.Visibility==Visibility.Visible && idleDateDay!=DateTime.Today)
         {
             idleDateDay=DateTime.Today;var culture=System.Globalization.CultureInfo.GetCultureInfo("en-US");
