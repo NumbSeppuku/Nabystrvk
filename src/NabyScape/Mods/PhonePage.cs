@@ -200,7 +200,7 @@ internal static class ModPhone
             if (await FirstOpen(new[] { found }, 1500) is string ok) { Remember("ip", ok); return new Route("wifi", ok); }
             Problem = "Your phone is on this Wi-Fi, but wireless debugging is off (it resets when the phone restarts). Plug it in by USB once.";
         }
-        if (unsure && Problem.Length == 0) Problem = "Something else answered at your phone's old address. Plug the phone in by USB once so NabyScape can recognise it again.";
+        if (unsure && Problem.Length == 0) Problem = "Couldn't confirm it's your phone at its usual Wi-Fi address (its network ID changed). Plug it in by USB once so NabyScape can recognise it again.";
         return null;
     }
 
