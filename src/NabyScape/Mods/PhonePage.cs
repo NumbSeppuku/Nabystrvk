@@ -172,13 +172,15 @@ internal static class ModPhone
         if (known.Length > 0) nearby.Add(known);
         if (mac.Length > 0 && Lookup(mac) is string cached && !nearby.Contains(cached)) nearby.Add(cached);
         // An answer on port 5555 isn't proof it's this phone: DHCP may have given its old IP to another
-        // device. If the MAC differs, accept it only when adb confirms the phone's serial number
-        // (the phone itself with a new Wi-Fi MAC, which then gets re-learned).
+        // device. If the MAC differs, accept it only when adb confirms the phone's serial number (the phone
+        // itself with a new Wi-Fi MAC, which then gets re-learned). Without a saved serial yet (learned on
+        // the next Wi-Fi or cable connect), accept it unless the phone's MAC is seen at another address.
         var lan = Task.Run(async () =>
         {
             if (await FirstOpen(nearby, 1200) is not string ip) return null;
             if (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) return ip;
-            return IsThisPhone(adb, ip) ? ip : null;
+            if (Serial.Length > 0) return IsThisPhone(adb, ip) ? ip : null;
+            return Lookup(mac) is string elsewhere && elsewhere != ip ? null : ip;
         });
         var away = Remote.Length > 0 ? FirstOpen(new[] { Remote }, 3000) : Task.FromResult<string?>(null);
         var cable = await usb;
@@ -204,7 +206,6 @@ internal static class ModPhone
     public static string Serial => Get("serial");
     private static bool IsThisPhone(string adb, string ip)
     {
-        if (Serial.Length == 0) return false;
         RunAdb(adb, $"connect {ip}:5555", 4000);
         return RunAdb(adb, $"-s {ip}:5555 shell getprop ro.serialno", 3000).Trim() == Serial;
     }
