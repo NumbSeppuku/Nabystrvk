@@ -166,14 +166,17 @@ internal static class ModPhone
     {
         string adb = AdbOf(scrcpy);
         var usb = Task.Run(() => { RunAdb(adb, "start-server", 8000); return UsbSerial(adb); });
-        if (!WiFi) return new Route("usb", await usb ?? "");
+        if (!WiFi) return await usb is string only ? new Route("usb", only) : Problem.Length > 0 ? null : new Route("usb", "");
         string known = Get("ip"), mac = Mac;
         var nearby = new List<string>();
         if (known.Length > 0) nearby.Add(known);
         if (mac.Length > 0 && Lookup(mac) is string cached && !nearby.Contains(cached)) nearby.Add(cached);
-        var lan = FirstOpen(nearby, 1200);
+        // An answer on port 5555 isn't proof it's this phone (DHCP may have given its old IP away): check the MAC.
+        var lan = Task.Run(async () => await FirstOpen(nearby, 1200) is string ip && (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) ? ip : null);
         var away = Remote.Length > 0 ? FirstOpen(new[] { Remote }, 3000) : Task.FromResult<string?>(null);
-        if (await usb is string serial)
+        var cable = await usb;
+        if (Problem.Length > 0) return null;
+        if (cable is string serial)
         {
             KeepWifiReady(adb, serial);
             return new Route("usb", serial);
@@ -200,8 +203,11 @@ internal static class ModPhone
             RunAdb(adb, $"-s {serial} tcpip 5555", 5000);
             RunAdb(adb, $"-s {serial} wait-for-usb-device", 8000);
         }
-        var inet = Regex.Match(RunAdb(adb, $"-s {serial} shell ip -f inet addr show wlan0", 3000), @"inet (\d{1,3}(?:\.\d{1,3}){3})/");
+        string wlan = RunAdb(adb, $"-s {serial} shell ip addr show wlan0", 3000);
+        var inet = Regex.Match(wlan, @"inet (\d{1,3}(?:\.\d{1,3}){3})/");
         if (inet.Success && inet.Groups[1].Value != Get("ip")) Remember("ip", inet.Groups[1].Value);
+        var ether = Regex.Match(wlan, @"link/ether ([0-9a-f]{2}(?::[0-9a-f]{2}){5})", RegexOptions.IgnoreCase);
+        if (ether.Success && ether.Groups[1].Value.ToLowerInvariant() != Mac) Remember("mac", ether.Groups[1].Value.ToLowerInvariant());
     }
 
     private static async Task<string?> FirstOpen(IEnumerable<string> hosts, int timeoutMs)
@@ -380,8 +386,9 @@ internal static class ModPhone
         }
         var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
         if (ip.Success && WiFi && !Away && !Cable) Remember("ip", ip.Groups[1].Value);
-        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
-        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
+        // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later
+        // (only the first time: afterwards the cable is the trusted source, see KeepWifiReady).
+        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away && Mac.Length == 0)
         {
             string address = ip.Groups[1].Value;
             Task.Run(() => { if (MacOf(address) is string mac && Mac != mac) Remember("mac", mac); });
@@ -449,9 +456,14 @@ internal static class ModPhone
 
     // Serial of a phone on the USB cable. adb on Windows doesn't print "usb:" in its listing, so tell
     // cables apart by name: network devices are host:port or mDNS names, emulators are emulator-N.
-    private static string? UsbSerial(string adb) =>
-        RunAdb(adb, "devices", 4000).Split('\n').Select(l => Regex.Match(l, @"^(\S+)\s+device\b")).Where(m => m.Success).Select(m => m.Groups[1].Value)
-            .FirstOrDefault(s => !s.Contains(':') && !s.Contains("._adb") && !s.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase));
+    // More than one phone on cables: don't guess which one to show.
+    private static string? UsbSerial(string adb)
+    {
+        var phones = RunAdb(adb, "devices", 4000).Split('\n').Select(l => Regex.Match(l, @"^(\S+)\s+device\b")).Where(m => m.Success).Select(m => m.Groups[1].Value)
+            .Where(s => !s.Contains(':') && !s.Contains("._adb") && !s.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+        if (phones.Count > 1) Problem = "More than one phone is plugged in. Unplug the others.";
+        return phones.Count == 1 ? phones[0] : null;
+    }
 
     // ── window placement ──
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? cls, string title);
@@ -614,9 +626,10 @@ public sealed partial class OverlayWindow
     {
         bool want = expanded && activePage == "phone" && modPhoneWanted;
         var bounds = want ? ModPhoneBounds() : null;
-        if (!ModPhone.Running) { modPhoneHiddenSince = null; ModPhoneFrameTick(false); return; }
-        ModPhone.Place(bounds);
-        ModPhoneFrameTick(bounds != null && ModPhone.Shown);
+        // Reconnecting/finding count as connected here, so a drop doesn't restart the hidden countdown.
+        if (!ModPhone.Running && !ModPhone.Reconnecting && !ModPhone.Finding) { modPhoneHiddenSince = null; ModPhoneFrameTick(false); return; }
+        if (ModPhone.Running) ModPhone.Place(bounds);
+        ModPhoneFrameTick(bounds != null && ModPhone.Running && ModPhone.Shown);
         if (bounds != null) modPhoneHiddenSince = null;
         else
         {
