@@ -22,7 +22,7 @@ public sealed partial class OverlayWindow
     {
         get
         {
-            double baseline=app.Settings.Width;
+            double baseline=ModAgentStatusWidth(app.Settings.Width); // MOD: idle island widens for the Capy agent status
             if(!WantsClosedLyrics)return baseline;
             var lines=app.Lyrics.Result.Lines;int index=ClosedLyricIndex;if(index<0)return baseline;
             string text=lines[index].Text;
