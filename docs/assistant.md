@@ -14,6 +14,12 @@ Supported protocol presets include OpenAI Responses, Anthropic Messages, Google 
 
 Keys live in Windows Credential Manager, separately from provider metadata in `%LOCALAPPDATA%\NabyScape\assistant.json`. Layout exports exclude keys. Replacing a server origin requires a replacement key. The Hermes wizard additionally matches the exact profile URL when reusing a key.
 
+## Quick Answer
+
+Enable **Settings → Naby AI → Quick Answer** and choose a shortcut (default **Ctrl+Alt+Q**). Type a question and optionally paste text into the context field, then choose **Ask**. Quick Answer uses the selected chat model and sends no chat history, attachments, screen or audio. NabyScape does not save what you type or the answer; the provider's own data policy still applies. Choose a text provider rather than Hermes Agent, whose server can use agent tools.
+
+The answer appears in a scrollable card next to the island. By default it closes after 20 seconds; choose **Keep open**, set the duration to **Never**, or dismiss with the button or **Escape** while focused. Dismissing or opening another question cancels a pending request in NabyScape; the provider may already have received it.
+
 ## Attach files and receive images
 
 Click the paperclip, drop files onto chat, or paste an image or copied files into the composer. Preview and remove attachments before Send. You can send attachments without a typed prompt. Draft files remain in memory when switching Chat and Voice; end an active voice conversation before sending chat files. Failed sends retain attachments for review.

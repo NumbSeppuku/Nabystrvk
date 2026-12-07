@@ -127,7 +127,7 @@ internal sealed class OutsideClick : IDisposable
 {
     private IntPtr hook;
     private readonly Native.HookProc callback;
-    public OutsideClick(Window window,Action close,Func<System.Windows.Point,bool>? contains=null,Action? pointerMoved=null,Func<bool>? needsPointerWake=null)
+    public OutsideClick(Window window,Action close,Func<System.Windows.Point,bool>? contains=null,Action? pointerMoved=null,Func<bool>? needsPointerWake=null,Func<System.Windows.Point,bool>? companionContains=null)
     {
         bool pointerQueued=false;
         callback=(code,wparam,lparam)=>
@@ -139,7 +139,8 @@ internal sealed class OutsideClick : IDisposable
                 var p=Marshal.PtrToStructure<Native.Point>(lparam);
                 Native.GetWindowRect(new WindowInteropHelper(window).Handle,out var r);
                 var local=window.PointFromScreen(new System.Windows.Point(p.X,p.Y));
-                if(p.X<r.Left || p.X>=r.Right || p.Y<r.Top || p.Y>=r.Bottom || (contains!=null && !contains(local)))
+                if((p.X<r.Left || p.X>=r.Right || p.Y<r.Top || p.Y>=r.Bottom || (contains!=null && !contains(local))) &&
+                    companionContains?.Invoke(new System.Windows.Point(p.X,p.Y))!=true)
                     window.Dispatcher.BeginInvoke(close);
             }
             return Native.CallNextHookEx(hook,code,wparam,lparam);
