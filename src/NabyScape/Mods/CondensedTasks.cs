@@ -4,10 +4,7 @@
 //   full    ≥125px  upstream tasks list (rows polished: one line + fade, hover-only ×)
 //   compact ≥92px   "Tasks" + open-count badge, slim rows, finished tasks folded
 //                   into "N done", add box kept at the bottom
-//   ring    ≥60px   segmented ring (one arc per task, hover an arc for its name,
-//                   click it for details); click the centre to complete the next
-//                   task
-//   bar     <60px   vertical progress bar with count; click to complete next
+//   bar     <92px   vertical progress bar with count; click to complete next
 // Text never wraps: long titles fade out at the right edge instead. Rows show a
 // details button (TaskDetails.cs) and × only on hover.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -27,7 +24,7 @@ namespace NabyScape;
 
 public sealed partial class OverlayWindow
 {
-    private static readonly double[] TaskStageWidths = { 125, 92, 60 };
+    private static readonly double[] TaskStageWidths = { 125, 92 };
     private static bool modTasksShowDone, modFocusComposer;
     private static Brush ModRowCover => UI.Brush(ThemeInk.IsLight ? "#F2F2F3F5" : "#F2141518");
 
@@ -35,7 +32,7 @@ public sealed partial class OverlayWindow
     {
         var tasks = app.Productivity.Tasks.ToArray();
         foreach (var list in full.Children.OfType<ScrollViewer>().Select(v => v.Content).OfType<StackPanel>()) ModPolishTaskRows(list, tasks);
-        var host = ModStages(new[] { full, CompactTasks(), RingTasks(), BarTasks() }, TaskStageWidths);
+        var host = ModStages(new[] { full, CompactTasks(), BarTasks() }, TaskStageWidths);
         host.VerticalAlignment = VerticalAlignment.Stretch; host.Tag = "stretch";
         return host;
     }
@@ -217,93 +214,6 @@ public sealed partial class OverlayWindow
         frame.MouseEnter += (_, _) => frame.Background = UI.Brush("#0BFFFFFF");
         frame.MouseLeave += (_, _) => frame.Background = Brushes.Transparent;
         return frame;
-    }
-
-    // ── segmented ring ─────────────────────────────────────────────────────────
-    private static Path ModArc(double size, double thickness, double startDegrees, double sweepDegrees, Brush brush)
-    {
-        double r = (size - thickness) / 2, c = size / 2;
-        Point At(double degrees) { double a = (degrees - 90) * Math.PI / 180; return new Point(c + r * Math.Cos(a), c + r * Math.Sin(a)); }
-        Geometry geometry;
-        if (sweepDegrees >= 359.9) geometry = new EllipseGeometry(new Point(c, c), r, r);
-        else
-        {
-            var figure = new PathFigure { StartPoint = At(startDegrees), IsClosed = false };
-            figure.Segments.Add(new ArcSegment(At(startDegrees + sweepDegrees), new Size(r, r), 0, sweepDegrees > 180, SweepDirection.Clockwise, true));
-            geometry = new PathGeometry(new[] { figure });
-        }
-        return new Path { Data = geometry, Stroke = brush, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Width = size, Height = size };
-    }
-
-    private FrameworkElement RingTasks()
-    {
-        var p = app.Productivity;
-        var tasks = p.Tasks.ToArray();
-        int done = tasks.Count(t => t.Done), open = tasks.Length - done;
-        var next = tasks.FirstOrDefault(t => !t.Done);
-        const double size = 58, thick = 5;
-
-        var view = new StackPanel();
-        var caption = UI.Text("Tasks", 10, UI.Muted); caption.HorizontalAlignment = HorizontalAlignment.Center; caption.Margin = new Thickness(0, 7, 0, 10);
-        view.Children.Add(caption);
-
-        var ring = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
-        Path? nextArc = null;
-        if (tasks.Length == 0 || tasks.Length > 12)
-        {
-            // No tasks, or too many to segment: one continuous track + fill.
-            ring.Children.Add(ModArc(size, thick, 0, 360, TileTrack));
-            if (tasks.Length > 0 && done > 0) ring.Children.Add(ModArc(size, thick, 0, 360.0 * done / tasks.Length, TileAccent));
-            if (tasks.Length > 0) ring.ToolTip = string.Join("\n", tasks.Select(t => (t.Done ? "✓  " : "○  ") + t.Text));
-        }
-        else
-        {
-            double slot = 360.0 / tasks.Length;
-            double capDegrees = thick / ((size - thick) / 2) * 180 / Math.PI;
-            double gap = tasks.Length == 1 ? 0 : Math.Min(16, slot * .3) + capDegrees;
-            for (int i = 0; i < tasks.Length; i++)
-            {
-                var task = tasks[i];
-                double sweep = tasks.Length == 1 ? 360 : slot - gap;
-                var arc = ModArc(size, thick, i * slot + gap / 2, sweep, task.Done ? TileAccent : TileTrack);
-                // Each arc is its own target: hover for the name, click for details.
-                arc.ToolTip = (task.Done ? "✓  " : "") + task.Text;
-                ToolTipService.SetInitialShowDelay(arc, 150);
-                arc.Cursor = Cursors.Hand;
-                arc.MouseEnter += (_, _) => { arc.StrokeThickness = thick + 2; if (!task.Done) arc.Stroke = UI.Muted; };
-                arc.MouseLeave += (_, _) => { arc.StrokeThickness = thick; arc.Stroke = task.Done ? TileAccent : TileTrack; };
-                arc.MouseLeftButtonUp += (_, e) => { OpenTaskDetails(task, ring); e.Handled = true; };
-                ring.Children.Add(arc);
-                if (ReferenceEquals(task, next)) { nextArc = ModArc(size, thick, i * slot + gap / 2, sweep, TileAccent); nextArc.Opacity = 0; nextArc.IsHitTestVisible = false; ring.Children.Add(nextArc); }
-            }
-        }
-
-        // Centre: count; clicking it completes the next open task.
-        var count = UI.Text(tasks.Length == 0 ? "0" : open == 0 ? "✓" : $"{done}/{tasks.Length}", 12);
-        count.HorizontalAlignment = HorizontalAlignment.Center; count.VerticalAlignment = VerticalAlignment.Center;
-        Typography.SetNumeralAlignment(count, FontNumeralAlignment.Tabular);
-        var centre = UI.Button(next != null ? "Complete next task: " + next.Text : "Tasks", () =>
-        {
-            if (next == null) return;
-            var item = next;
-            if (nextArc != null) Motion.Fade(nextArc, 1, 260);
-            ModLater(320, () => ModSetTaskDone(new(v => item.Done = v), true));
-        });
-        double inner = size - thick * 2 - 8;
-        centre.Content = count; centre.Width = centre.Height = inner; centre.MinHeight = 0; centre.Padding = new Thickness(0);
-        centre.Background = Brushes.Transparent; centre.BorderThickness = new Thickness(0); centre.Tag = new CornerRadius(inner / 2);
-        centre.HorizontalAlignment = HorizontalAlignment.Center; centre.VerticalAlignment = VerticalAlignment.Center;
-        centre.ToolTip = next != null ? "Click to complete: " + next.Text : tasks.Length == 0 ? "No tasks" : "All done";
-        ring.Children.Add(centre);
-        view.Children.Add(ring);
-
-        var title = UI.Text(next?.Text ?? (tasks.Length == 0 ? "No tasks" : "All done"), 10, next != null ? Brushes.White : UI.Muted);
-        title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 10, 0, 0);
-        ModFadeOverflow(title);
-        view.Children.Add(title);
-        if (open > 1) { var more = UI.Text($"+{open - 1} more", 9.5, UI.Muted); more.HorizontalAlignment = HorizontalAlignment.Center; more.Margin = new Thickness(0, 3, 0, 0); view.Children.Add(more); }
-        view.SizeChanged += (_, _) => title.MaxWidth = Math.Max(20, view.ActualWidth);
-        return view;
     }
 
     // ── vertical bar ───────────────────────────────────────────────────────────

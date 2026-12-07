@@ -85,6 +85,11 @@ internal static class ModPhone
 
     // ── start / stop ──
     public static bool Finding { get; private set; }
+    // Away from home: the phone's Tailscale address (100.x.y.z or its device name), used when
+    // the phone can't be found on this network.
+    public static string Remote => Get("remote");
+    public static bool Away { get; private set; }
+    private static string target = "";
 
     private static DateTime startedAt;
     private static Rect startBounds;
@@ -100,15 +105,18 @@ internal static class ModPhone
         Problem = ""; Device = ""; Window = IntPtr.Zero; Shown = false;
         lock (logLock) log.Clear();
         if (Exe is not string exe) { Problem = "scrcpy isn't installed."; Changed?.Invoke(); return; }
+        target = Get("ip"); Away = false;
         // Wi-Fi: the router may have given the phone a new IP, so look it up by MAC first.
         if (WiFi && Mac.Length > 0)
         {
             Finding = true; Changed?.Invoke();
             string? found = await Task.Run(() => FindByMac(Mac));
             Finding = false;
-            if (found != null) { if (found != Get("ip")) Set("ip", found); }
+            if (found != null) { target = found; if (found != Get("ip")) Set("ip", found); }
+            else if (Remote.Length > 0) { target = Remote; Away = true; }   // not on this network: go through Tailscale
             else if (Get("ip").Length == 0) { Problem = "Couldn't find your phone on this network. Is its Wi-Fi on?"; Changed?.Invoke(); return; }
         }
+        else if (WiFi && target.Length == 0 && Remote.Length > 0) { target = Remote; Away = true; }
         if (Running) return;
         await Task.Run(() => ReadRatio(exe));
         var args = new List<string>
@@ -118,7 +126,8 @@ internal static class ModPhone
         };
         if (ScreenOff) args.Add("--turn-screen-off");
         if (!Audio) args.Add("--no-audio");
-        if (WiFi) { string ip = Get("ip"); args.Add(ip.Length > 0 ? "--tcpip=" + ip : "--tcpip"); }
+        if (WiFi) args.Add(target.Length > 0 ? "--tcpip=" + target : "--tcpip");
+        if (Away) args.AddRange(new[] { "--video-bit-rate=4M", "--max-size=1280", "--max-fps=45" });   // lighter stream over the internet
         else args.Add("--select-usb");
         try
         {
@@ -170,9 +179,9 @@ internal static class ModPhone
         var device = Regex.Match(line, @"Device: \[[^\]]*\]\s*(.+?)\s*(?:\(Android|$)");
         if (device.Success) { Device = device.Groups[1].Value.Trim(); Notify(); }
         var ip = Regex.Match(line, @"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):5555");
-        if (ip.Success && WiFi) { string address = ip.Groups[1].Value; Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Get("ip") != address) Set("ip", address); })); }
+        if (ip.Success && WiFi && !Away) { string address = ip.Groups[1].Value; Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Get("ip") != address) Set("ip", address); })); }
         // Once connected over Wi-Fi, remember the phone's MAC so a new IP can be found later.
-        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success)
+        if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
         {
             string address = ip.Groups[1].Value;
             Task.Run(() => { if (MacOf(address) is string mac) Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (Mac != mac) Set("mac", mac); })); });
@@ -254,8 +263,8 @@ internal static class ModPhone
         {
             var adb = Path.Combine(Path.GetDirectoryName(exe)!, "adb.exe");
             if (!File.Exists(adb)) return;
-            string target = WiFi && Get("ip").Length > 0 ? "-s " + Get("ip") + ":5555" : "-d";   // never ask an emulator
-            var info = new ProcessStartInfo(adb, target + " shell wm size") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            string serial = WiFi && target.Length > 0 ? "-s " + target + ":5555" : "-d";   // never ask an emulator
+            var info = new ProcessStartInfo(adb, serial + " shell wm size") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using var p = Process.Start(info)!;
             if (!p.WaitForExit(1500)) { try { p.Kill(); } catch { } return; }
             var m = Regex.Matches(p.StandardOutput.ReadToEnd(), @"(\d{3,5})x(\d{3,5})").LastOrDefault();
@@ -494,7 +503,7 @@ public sealed partial class OverlayWindow
         {
             body.Children.Clear();
             bool installed = ModPhone.Exe != null, running = ModPhone.Running;
-            state.Text = ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device : "Connecting…") : "Not connected";
+            state.Text = ModPhone.Finding ? "Looking for your phone…" : running ? (ModPhone.Device.Length > 0 ? ModPhone.Device + (ModPhone.Away ? " · away" : "") : ModPhone.Away ? "Connecting through Tailscale…" : "Connecting…") : "Not connected";
             state.Foreground = running && ModPhone.Device.Length > 0 ? UI.Brush(CalendarAccent) : UI.Muted;
 
             // Main action
@@ -553,6 +562,14 @@ public sealed partial class OverlayWindow
                 ip.LostKeyboardFocus += (_, _) => { if (ip.Text.Trim() != ModPhone.Get("ip")) ModPhone.Set("ip", ip.Text.Trim()); };
                 ipRow.Children.Add(ip);
                 body.Children.Add(ipRow);
+                var awayRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 6, 0, 0) };
+                var awayLabel = UI.Text("Away", 10.5, UI.Muted); awayLabel.VerticalAlignment = VerticalAlignment.Center; awayLabel.Margin = new Thickness(0, 0, 8, 0); awayLabel.Width = label.Width = 50;
+                DockPanel.SetDock(awayLabel, Dock.Left); awayRow.Children.Add(awayLabel);
+                var away = UI.Input("Phone Tailscale address", ModPhone.Remote); away.FontSize = 11; away.Padding = new Thickness(8, 4, 8, 4); away.MaxLength = 128;
+                away.ToolTip = "The phone's Tailscale address (100.x.y.z). Used when the phone isn't on the same Wi-Fi.";
+                away.LostKeyboardFocus += (_, _) => { if (away.Text.Trim() != ModPhone.Remote) ModPhone.Set("remote", away.Text.Trim()); };
+                awayRow.Children.Add(away);
+                body.Children.Add(awayRow);
                 var linked = UI.Text(ModPhone.Mac.Length > 0 ? "Linked by MAC " + ModPhone.Mac + " · the IP updates itself" : "Connect once over Wi-Fi to link this phone by its MAC.", 10, UI.Muted);
                 linked.Margin = new Thickness(0, 6, 0, 0); ModFadeOverflow(linked);
                 body.Children.Add(linked);
