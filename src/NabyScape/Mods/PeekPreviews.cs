@@ -498,7 +498,7 @@ public sealed partial class OverlayWindow
 
     // ── Phone ──────────────────────────────────────────────────────────────────
     private static string ModPhoneKey() =>
-        $"{ModPhone.Running}|{ModPhone.Finding}|{ModPhone.Shown}|{ModPhone.Device}|{ModPhone.WiFi}|{ModPhone.Mac}|{ModPhone.Problem}";
+        $"{ModPhone.Running}|{ModPhone.Finding}|{ModPhone.Reconnecting}|{ModPhone.Shown}|{ModPhone.Device}|{ModPhone.WiFi}|{ModPhone.Mac}|{ModPhone.Problem}";
 
     private static FrameworkElement ModPhoneGlyph(double height)
     {
@@ -510,7 +510,8 @@ public sealed partial class OverlayWindow
     private void ModBuildPhonePeek(ModPeekCard card)
     {
         bool running = ModPhone.Running;
-        string status = ModPhone.Finding ? "Looking for your phone…"
+        string status = ModPhone.Reconnecting && !running ? "Reconnecting…"
+            : ModPhone.Finding ? "Looking for your phone…"
             : running ? (ModPhone.Device.Length > 0 ? "Connected · " + ModPhone.Device : "Connecting…")
             : ModPhone.Problem.Length > 0 ? ModPhone.Problem
             : "Not connected";
