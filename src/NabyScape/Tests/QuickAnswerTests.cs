@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -74,6 +76,21 @@ internal static class QuickAnswerTests
             Assert(HotkeyPolicy.QuickAnswerConflict(s).Contains("tuck"));
             s.QuickAnswerKey="D";s.QuickAnswerModifiers="Ctrl+Alt";Assert(HotkeyPolicy.QuickAnswerConflict(s).Contains("screen drawing"));
             s.QuickAnswerEnabled=false;Assert(HotkeyPolicy.QuickAnswerConflict(s).Length==0);
+        });
+        test("Quick Answer does not block restoring a backup created before the feature",()=>
+        {
+            var directory=Directory.CreateTempSubdirectory("NabyScape-quick-answer-");
+            try
+            {
+                var store=new Store(directory.FullName);
+                var backup=JsonSerializer.SerializeToNode(new Settings{Width=333})!.AsObject();
+                foreach(var key in backup.Select(p=>p.Key).Where(k=>k.StartsWith("QuickAnswer",StringComparison.Ordinal)).ToArray())backup.Remove(key);
+                File.WriteAllText(Path.Combine(directory.FullName,"preference-backup.json"),backup.ToJsonString());
+                var target=new Settings{Width=374,QuickAnswerEnabled=true,QuickAnswerKey="Z",QuickAnswerSeconds=0};
+                PreferenceReset.Restore(store,target);
+                Assert(target.Width==333 && !target.QuickAnswerEnabled && target.QuickAnswerKey=="Q" && target.QuickAnswerSeconds==20);
+            }
+            finally{directory.Delete(true);}
         });
     }
     private static void Assert(bool condition){if(!condition)throw new Exception("Quick Answer assertion failed.");}
