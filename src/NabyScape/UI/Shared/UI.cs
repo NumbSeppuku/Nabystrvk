@@ -55,11 +55,11 @@ internal static class UI
     internal static bool IsHeading(TextBlock text)=>ReferenceEquals(text.Tag,HeadingTag);
     public static TextBlock Label(string text)
     {var heading=Heading(text,11,Muted);heading.FontWeight=FontWeights.Medium;heading.Margin=new(0,0,0,10);return heading;}
-    public static Button Button(string text,Action action,bool primary=false)
+    public static Button Button(string text,Action? action=null,bool primary=false)
     {
         var b=new Button{Content=text,Tag=new CornerRadius(8)};AutomationProperties.SetName(b,text);
         if(primary) { b.SetResourceReference(Control.BackgroundProperty,"Accent");if(!Accessibility.HighContrast && ThemeResources)b.SetResourceReference(Control.ForegroundProperty,"AccentText");else b.Foreground=Accessibility.HighContrast?SystemColors.HighlightTextBrush:Brushes.Black;b.FontWeight=FontWeights.SemiBold;b.BorderThickness=new(0); }
-        Motion.Button(b);b.Click+=(_,_)=>action();return b;
+        Motion.Button(b);if(action!=null)b.Click+=(_,_)=>action();return b;
     }
     public static StackPanel Row(params UIElement[] elements)
     { var row=new StackPanel{Orientation=Orientation.Horizontal};foreach(var e in elements) row.Children.Add(e);return row; }

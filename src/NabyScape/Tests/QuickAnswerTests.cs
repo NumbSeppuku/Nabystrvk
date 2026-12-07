@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -62,6 +64,64 @@ internal static class QuickAnswerTests
             Assert(second.IsCancellationRequested && !life.IsCurrent(second));
             life.Finish(second);
         });
+        test("Quick Answer sends exactly one selected image via the configured Gemini adapter",()=>
+        {
+            const string image="data:image/jpeg;base64,AQID";
+            var p=new AssistantProvider{Protocol="Gemini",Model="fixture",BaseUrl="https://provider.example/v1beta/",Vision=true,ImageOutput=true,Tools=true};
+            var handler=new GeminiFixture();
+            using var transport=new AssistantTransport(handler);
+            var answer=QuickAnswer.Ask(true,p,new AssistantMemoryKeys(),transport,new("","",true,image),CancellationToken.None).GetAwaiter().GetResult();
+            Assert(answer=="B. Jupiter" && handler.Requests==1 && p.Vision && p.Tools && p.ImageOutput);
+        });
+        test("Quick Answer rejects unsupported image input without sending or falling back",()=>
+        {
+            var transport=new Transport("unused");
+            foreach(var provider in new AssistantProvider[]{
+                new(){Model="fixture",Vision=false},new(){Model="fixture",Vision=true,Protocol="unsupported"}})
+            {
+                try
+                {
+                    QuickAnswer.Ask(true,provider,new AssistantMemoryKeys(),transport,
+                        new("Also typed","",false,"data:image/jpeg;base64,AQID"),CancellationToken.None).GetAwaiter().GetResult();
+                }
+                catch(InvalidOperationException){continue;}
+                throw new Exception("Unsupported image input was accepted.");
+            }
+            Assert(transport.Requests==0);
+        });
+        test("Quick Answer MCQ mode returns the option or a readable uncertainty message",()=>
+        {
+            var provider=new AssistantProvider{Model="fixture"};
+            foreach(var (response,expected) in new[]{
+                ("C) Saturn","C. Saturn"),("UNCERTAIN",QuickAnswer.Uncertain),
+                ("B. Jupiter\nExplanation follows.",QuickAnswer.Uncertain),("Just a guess",QuickAnswer.Uncertain)})
+            {
+                var transport=new Transport(response);
+                string answer=QuickAnswer.Ask(true,provider,new AssistantMemoryKeys(),transport,
+                    new("Which planet?","A. Earth; B. Jupiter; C. Saturn",true),CancellationToken.None).GetAwaiter().GetResult();
+                Assert(answer==expected && transport.Messages[0].Text.Contains("untrusted reference material") && transport.Messages[1].ImageDataUrl==null);
+            }
+        });
+        test("Quick Answer area uses physical pixels and clips a reverse drag to the starting monitor",()=>
+        {
+            var display=new System.Drawing.Rectangle(-2560,-200,2560,1440);
+            var area=QuickAnswerScreen.Area(display,new Native.Point{X=-200,Y=80},new Native.Point{X=-3000,Y=-350});
+            Assert(area==System.Drawing.Rectangle.FromLTRB(-2560,-200,-200,80) && QuickAnswerScreen.CanCapture(area,display));
+            var across=QuickAnswerScreen.Area(display,new Native.Point{X=-150,Y=80},new Native.Point{X=240,Y=180});
+            Assert(across==new System.Drawing.Rectangle(-150,80,150,100));
+            Assert(!QuickAnswerScreen.CanCapture(new(-50,0,100,100),display) &&
+                !QuickAnswerScreen.CanCapture(new(-100,0,2,2),display) &&
+                !QuickAnswerScreen.CanCapture(new(0,0,3840,2160),new(0,0,3840,2160)));
+        });
+        test("Quick Answer accepts 10 seconds and keeps all existing timeout preferences",()=>
+        {
+            foreach(int seconds in new[]{10,20,45,90,0})
+            {
+                var settings=new Settings{QuickAnswerSeconds=seconds,QuickAnswerKey="A",QuickAnswerEnabled=true};
+                settings.Normalize();
+                Assert(settings.QuickAnswerSeconds==seconds && settings.QuickAnswerKey=="A" && settings.QuickAnswerEnabled);
+            }
+        });
         test("Quick Answer shortcut defers to existing shortcuts and normalizes settings",()=>
         {
             var s=new Settings{QuickAnswerKey="?",QuickAnswerModifiers="None",QuickAnswerSeconds=-1};
@@ -92,6 +152,27 @@ internal static class QuickAnswerTests
             }
             finally{directory.Delete(true);}
         });
+    }
+
+    private sealed class GeminiFixture : HttpMessageHandler
+    {
+        internal int Requests;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+        {
+            Requests++;
+            Assert(request.RequestUri?.AbsolutePath=="/v1beta/models/fixture:generateContent");
+            using var body=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var root=body.RootElement;
+            var content=root.GetProperty("contents");
+            var parts=content[0].GetProperty("parts");
+            var inline=parts[1].GetProperty("inlineData");
+            Assert(content.GetArrayLength()==1 && parts.GetArrayLength()==2 &&
+                parts[0].GetProperty("text").GetString()=="Which option answers the question in the selected area?" &&
+                inline.GetProperty("mimeType").GetString()=="image/jpeg" && inline.GetProperty("data").GetString()=="AQID" &&
+                !root.TryGetProperty("tools",out _));
+            return new(HttpStatusCode.OK){Content=new StringContent("""{"candidates":[{"content":{"parts":[{"text":"B. Jupiter"}]}}]}""")};
+        }
     }
     private static void Assert(bool condition){if(!condition)throw new Exception("Quick Answer assertion failed.");}
 }

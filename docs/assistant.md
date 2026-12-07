@@ -16,9 +16,13 @@ Keys live in Windows Credential Manager, separately from provider metadata in `%
 
 ## Quick Answer
 
-Enable **Settings → Naby AI → Quick Answer** and choose a shortcut (default **Ctrl+Alt+Q**). Type a question and optionally paste text into the context field, then choose **Ask**. Quick Answer uses the selected chat model and sends no chat history, attachments, screen or audio. NabyScape does not save what you type or the answer; the provider's own data policy still applies. Choose a text provider rather than Hermes Agent, whose server can use agent tools.
+Enable **Settings → Naby AI → Quick Answer** and choose a shortcut (default **Ctrl+Alt+Q**). Type a question and optionally paste text, or choose **Select area** and drag around what you want the model to read. The selection is limited to one display at a time. Press **Escape** to cancel the picker. Review the preview, then **Retake area**, **Remove area**, or choose **Ask**. You can ask with just the preview. If the area overlaps another NabyScape window, move it aside or select around it.
 
-The answer appears in a scrollable card next to the island. By default it closes after 20 seconds; choose **Keep open**, set the duration to **Never**, or dismiss with the button or **Escape** while focused. Dismissing or opening another question cancels a pending request in NabyScape; the provider may already have received it.
+Only **Ask** sends the selected region, question, and pasted context to the configured chat provider. Screen selection requires **Image input** enabled for a model that accepts images. It uses the provider's existing image support, not continuous screen sharing or a separate OCR service. It sends no audio, tools, or chat history. NabyScape does not save the input, image, or answer; the provider's data policy still applies. Quick Answer does not use Hermes Agent.
+
+For single-answer multiple-choice questions, check **MCQ mode · choice only** before asking. The answer gives the option letter and matching text without an explanation, or says it couldn't determine an answer. Check the result against the original question.
+
+The dismissal timer starts when the result appears. The default remains 20 seconds; choose **10 seconds** or **Never** in **Settings → Naby AI → Quick Answer → Dismiss answer after**. Use **Keep open** to stop the timer for one result, or dismiss it with the button or **Escape** while focused. Dismissing or opening another question cancels a pending request in NabyScape; the provider may already have received it.
 
 ## Attach files and receive images
 

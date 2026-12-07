@@ -23,7 +23,7 @@ public sealed partial class SettingsWindow
             Choice("Quick Answer key",keys,keys,s.QuickAnswerKey,v=>s.QuickAnswerKey=v),
             Choice("Dismiss answer after",QuickAnswer.Durations.Select(n=>n==0?"Never":$"{n} seconds").ToArray(),durations,s.QuickAnswerSeconds.ToString(),v=>s.QuickAnswerSeconds=int.Parse(v)),
             quickAnswerHotkeyState,
-            UI.Text("Only the question and any context you paste are sent to your selected AI provider when you choose Ask. NabyScape does not save these requests.",11,UI.Muted)));
+            UI.Text("Ask sends only your question, any pasted context, and the screen area you explicitly select and preview. NabyScape does not save these requests.",11,UI.Muted)));
     }
     private FrameworkElement StyleChoice(string label,string selected,Action<string> change)
     {
