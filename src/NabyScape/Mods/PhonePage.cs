@@ -172,13 +172,13 @@ internal static class ModPhone
         if (known.Length > 0) nearby.Add(known);
         if (mac.Length > 0 && Lookup(mac) is string cached && !nearby.Contains(cached)) nearby.Add(cached);
         // An answer on port 5555 isn't proof it's this phone: DHCP may have given its old IP to another
-        // device. Skip an address whose MAC differs while the phone's MAC is seen at another address here.
-        // (A different MAC with the phone's nowhere else is the phone itself with a new MAC; it's re-learned.)
+        // device. If the MAC differs, accept it only when adb confirms the phone's serial number
+        // (the phone itself with a new Wi-Fi MAC, which then gets re-learned).
         var lan = Task.Run(async () =>
         {
             if (await FirstOpen(nearby, 1200) is not string ip) return null;
             if (mac.Length == 0 || MacOf(ip) is not string seen || seen == mac) return ip;
-            return Lookup(mac) is string elsewhere && elsewhere != ip ? null : ip;
+            return IsThisPhone(adb, ip) ? ip : null;
         });
         var away = Remote.Length > 0 ? FirstOpen(new[] { Remote }, 3000) : Task.FromResult<string?>(null);
         var cable = await usb;
@@ -201,10 +201,19 @@ internal static class ModPhone
         return null;
     }
 
+    public static string Serial => Get("serial");
+    private static bool IsThisPhone(string adb, string ip)
+    {
+        if (Serial.Length == 0) return false;
+        RunAdb(adb, $"connect {ip}:5555", 4000);
+        return RunAdb(adb, $"-s {ip}:5555 shell getprop ro.serialno", 3000).Trim() == Serial;
+    }
+
     // On the cable in Wi-Fi mode: make sure the phone also listens on Wi-Fi (port 5555) and
     // remember its Wi-Fi address, so pulling the cable hands over to Wi-Fi instead of failing.
     private static void KeepWifiReady(string adb, string serial)
     {
+        if (Serial != serial) Remember("serial", serial);
         if (!RunAdb(adb, $"-s {serial} shell getprop service.adb.tcp.port", 3000).Trim().StartsWith("5555"))
         {
             RunAdb(adb, $"-s {serial} tcpip 5555", 5000);
@@ -397,7 +406,12 @@ internal static class ModPhone
         if (line.Contains("Connected to", StringComparison.OrdinalIgnoreCase) && ip.Success && !Away)
         {
             string address = ip.Groups[1].Value;
-            Task.Run(() => { if (MacOf(address) is string mac && Mac != mac) Remember("mac", mac); });
+            string adb = adbPath;
+            Task.Run(() =>
+            {
+                if (MacOf(address) is string mac && Mac != mac) Remember("mac", mac);
+                if (Serial.Length == 0 && RunAdb(adb, $"-s {address}:5555 shell getprop ro.serialno", 3000).Trim() is { Length: > 0 } id && !id.Contains(' ')) Remember("serial", id);
+            });
         }
         if (line.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) && Explain() is string why) { Problem = why; Notify(); }
     }
