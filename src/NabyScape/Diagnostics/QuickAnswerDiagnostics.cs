@@ -27,14 +27,23 @@ internal static class QuickAnswerDiagnostics
         settings.QuickAnswerKey="Y";settings.QuickAnswerModifiers="Ctrl+Shift";app.ChangeSettings();
         check("Windows registration failure is shown with the configured chord",registrationAttempts==1 && app.QuickAnswerHotkeyStatus.Contains("in use") && modifiers==0x4006 && key=='Y');
         acceptRegistration=true;settings.QuickAnswerKey="Q";app.ChangeSettings();
-        check("A new chord registers and clears the conflict",registrationAttempts==2 && app.QuickAnswerHotkeyStatus=="Quick Answer · Ctrl+Shift+Q");
+        check("A new chord registers and clears the conflict",registrationAttempts==2 && app.QuickAnswerHotkeyStatus=="Screenshot Quick Answer · Ctrl+Shift+Q");
+        island.DispatchScreenshotAnswerHotkey();
+        await WaitFor(ScreenshotNoticeVisible);
+        check("The registered shortcut action shows the safe notch notice, not a composer",
+            ScreenshotNoticeVisible() && Has(island,"Nothing captured or sent") && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
+        settings.QuickAnswerEnabled=false;app.ChangeSettings();
+        island.DispatchScreenshotAnswerHotkey();
+        await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        check("Turning the shortcut off clears the notice and prevents another invocation",
+            !ScreenshotNoticeVisible() && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
         var preferences=new SettingsWindow(app){ShowActivated=false};
         preferences.OpenAiSettings();
         preferences.Show();
         preferences.UpdateLayout();
         check("Naby AI settings expose the enable switch, shortcut and Never choice",
-            Diagnostics.Descendants(preferences).OfType<CheckBox>().Any(c=>UI.Identity(c)=="Enable Quick Answer shortcut") &&
-            Diagnostics.Descendants(preferences).OfType<ComboBox>().Any(c=>UI.Identity(c)=="Quick Answer key") &&
+            Diagnostics.Descendants(preferences).OfType<CheckBox>().Any(c=>UI.Identity(c)=="Enable Screenshot Quick Answer shortcut") &&
+            Diagnostics.Descendants(preferences).OfType<ComboBox>().Any(c=>UI.Identity(c)=="Screenshot Quick Answer key") &&
             Diagnostics.Descendants(preferences).OfType<ComboBox>().Any(c=>UI.Identity(c)=="Dismiss answer after" && c.Items.Contains("Never")));
         check("Naby AI settings expose the 10-second choice",Diagnostics.Descendants(preferences).OfType<ComboBox>()
             .Any(c=>UI.Identity(c)=="Dismiss answer after" && c.Items.Contains("10 seconds")));
@@ -221,6 +230,8 @@ internal static class QuickAnswerDiagnostics
         TextBox TextField(Window target,string name)=>TextFieldOrNull(target,name)??throw new InvalidOperationException("Missing field: "+name);
         Button Button(Window target,string name)=>Diagnostics.Descendants(target).OfType<Button>().First(b=>Equals(b.Content,name));
         bool Has(Window target,string text)=>Diagnostics.Descendants(target).OfType<TextBlock>().Any(t=>t.Text.Contains(text,StringComparison.Ordinal));
+        bool ScreenshotNoticeVisible()=>Diagnostics.Descendants(island).OfType<TextBlock>()
+            .Any(t=>t.IsVisible && t.Text.StartsWith("Screenshot Quick Answer is unavailable",StringComparison.Ordinal));
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent,button));
         static void Escape(Window target)=>target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(target),0,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
         static async Task WaitFor(Func<bool> ready,int milliseconds=1000){for(int i=0;i<milliseconds/25 && !ready();i++)await Task.Delay(25);}

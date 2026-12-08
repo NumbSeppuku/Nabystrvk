@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using System.Media;
@@ -25,6 +26,7 @@ public sealed partial class App : Application
     internal CountdownAudio CountdownAudio {get;}=new();
     internal DownloadArrivals? Downloads {get;private set;}
     private bool diagnosticMode;
+    internal bool IsolatedDiagnostics {get;private set;}
     private string downloadConfiguration="";
     private int downloadEpoch;
     private void DownloadReady(string[] paths)
@@ -76,8 +78,12 @@ public sealed partial class App : Application
     public KeepAwakeService Awake {get;private set;}=null!;
     public string HotkeyStatus=>!Settings.HotkeyEnabled?"Hotkey off":overlay?.HotkeyError.Length>0?overlay.HotkeyError:$"Active · {Settings.HotkeyModifiers}+{Settings.HotkeyKey}";
     public string VisibilityHotkeyStatus=>!Settings.VisibilityHotkeyEnabled?"Visibility shortcut off":overlay?.VisibilityHotkeyError.Length>0?overlay.VisibilityHotkeyError:$"Hide / show · {Settings.VisibilityHotkeyModifiers}+{Settings.VisibilityHotkeyKey}";
-    internal string QuickAnswerHotkeyStatus=>!Settings.QuickAnswerEnabled?"Quick Answer shortcut off":
-        overlay?.QuickAnswerHotkeyError.Length>0?overlay.QuickAnswerHotkeyError:$"Quick Answer · {Settings.QuickAnswerModifiers}+{Settings.QuickAnswerKey}";
+    internal string QuickAnswerHotkeyStatus=>!Settings.QuickAnswerEnabled?"Screenshot Quick Answer shortcut off":
+        overlay?.QuickAnswerHotkeyError.Length>0?overlay.QuickAnswerHotkeyError:$"Screenshot Quick Answer · {Settings.QuickAnswerModifiers}+{Settings.QuickAnswerKey}";
+    internal void OpenManualQuickAnswer()=>overlay?.OpenManualQuickAnswer();
+#if LOCAL_PREVIEW
+    internal Task DemoScreenshotQuickAnswer()=>overlay?.DemoScreenshotQuickAnswer()??Task.CompletedTask;
+#endif
     public string TuckHotkeyStatus=>!Settings.TuckHotkeyEnabled?"Tuck shortcut off":overlay?.TuckHotkeyError.Length>0?overlay.TuckHotkeyError:$"Tuck / return to automatic · {Settings.TuckHotkeyModifiers}+{Settings.TuckHotkeyKey}";
     internal void FlushPreferenceEditors()=>overlay?.FlushPreferenceEditors();
     // Countdown completions route through the shared notification manager.
@@ -110,7 +116,7 @@ public sealed partial class App : Application
         base.OnStartup(e);
         bool assistantFixture=Array.Exists(e.Args,a=>a=="--assistant-only") && Array.Exists(e.Args,a=>a=="--diagnostics");
         bool showcaseFixture=Array.Exists(e.Args,a=>a=="--showcase") && Array.Exists(e.Args,a=>a=="--diagnostics");
-        bool isolatedFixture=Array.Exists(e.Args,a=>a=="--isolated-diagnostics") && Array.IndexOf(e.Args,"--diagnostics") is int diagnosticAt && diagnosticAt>=0 && diagnosticAt+1<e.Args.Length;
+        bool isolatedFixture=IsolatedDiagnostics=Array.Exists(e.Args,a=>a=="--isolated-diagnostics") && Array.IndexOf(e.Args,"--diagnostics") is int diagnosticAt && diagnosticAt>=0 && diagnosticAt+1<e.Args.Length;
         string instance=isolatedFixture?"Local\\LumaIsland.IsolatedDiagnostics":showcaseFixture?"Local\\LumaIsland.Showcase":assistantFixture?"Local\\LumaIsland.AssistantDiagnostics":"Local\\LumaIsland";
         mutex=new Mutex(true,instance+".Desktop",out var created);
         if(!created) {try {using var signal=EventWaitHandle.OpenExisting(instance+".OpenSettings");signal.Set();}catch(WaitHandleCannotBeOpenedException){}Shutdown();return; }

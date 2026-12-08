@@ -18,7 +18,7 @@ public sealed partial class OverlayWindow
         !(ClosedMediaActive) &&
         !(WidgetOn("focus") && app.Session.Focus.Remaining(DateTimeOffset.UtcNow)>0) &&
         !(WidgetOn("timer") && app.Session.Timer.Remaining(DateTimeOffset.UtcNow)>0);
-    private double ClosedSurfaceWidth=>ClosedLyricsWidth;
+    private double ClosedSurfaceWidth=>ScreenshotAnswerVisible?Math.Max(ClosedLyricsWidth,Math.Min(430,expandedWidth)):ClosedLyricsWidth;
     private double ClosedContentWidth=>ClosedClockLayout.ContentWidth(ClosedSurfaceWidth,expandedWidth,surface.Notch);
     private ClosedClockSlot? clockSlot;
     // Applies the Settings > Layout > Closed island clock position (see ClosedClockLayout for the rules).
@@ -67,7 +67,7 @@ public sealed partial class OverlayWindow
             idleDate.Inlines.Add(new Run(" "+idleDateDay.ToString("MMM",culture).ToUpperInvariant()){FontSize=10*Accessibility.TextScale,Foreground=Accessibility.HighContrast?SystemColors.WindowTextBrush:UI.Brush("#B7BDC7")});
             idleDate.ToolTip=idleDateDay.ToString("dddd, dd MMMM yyyy",culture);
         }
-        compact.Width=ClosedContentWidth;assistantCharacterHost.Width=ClosedContentWidth;
+        compact.Width=ClosedContentWidth;assistantCharacterHost.Width=ClosedContentWidth;screenshotAnswerPanel.Width=ClosedContentWidth;
         if(!expanded && !peeking && !userHidden && !TuckRequested && !dockEditing)
         {
             double target=ClosedSurfaceWidth;

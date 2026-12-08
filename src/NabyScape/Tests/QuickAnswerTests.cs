@@ -28,6 +28,17 @@ internal static class QuickAnswerTests
 
     internal static void Run(Action<string,Action> test)
     {
+        test("Screenshot Quick Answer sample uses the Gemini adapter without a screen read or network",()=>
+        {
+            Assert(ScreenshotQuickAnswerDemo.Ask(CancellationToken.None).GetAwaiter().GetResult()=="B. Jupiter");
+        });
+        test("Screenshot Quick Answer sample respects cancellation",()=>
+        {
+            using var cancelled=new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            try{ScreenshotQuickAnswerDemo.Ask(cancelled.Token).GetAwaiter().GetResult();}
+            catch(OperationCanceledException){return;}
+            throw new InvalidOperationException("The cancelled sample returned an answer.");
+        });
         test("Quick Answer sends only explicit input through the chosen provider",()=>
         {
             var p=new AssistantProvider{Model="fixture",Vision=true,Tools=true,ImageOutput=true};

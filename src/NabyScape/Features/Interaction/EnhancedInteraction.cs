@@ -93,14 +93,14 @@ public sealed partial class OverlayWindow
         if(s.QuickAnswerEnabled && QuickAnswerHotkeyError.Length==0)
         {
             quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,Modifiers(s.QuickAnswerModifiers)|0x4000,(uint)s.QuickAnswerKey[0]);
-            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Quick Answer shortcut is in use. Choose another combination in Settings.";
+            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Screenshot Quick Answer shortcut is in use. Choose another combination in Settings.";
         }
-        if(!s.QuickAnswerEnabled)CloseQuickAnswer();
+        if(!s.QuickAnswerEnabled)ClearScreenshotAnswer();
     }
 
     private void AutomaticActivity(string kind,string heading,string detail)
     {
-        if(!app.Settings.SmartActivities || expanded || userHidden || TuckRequested || !IsVisible || (peeking && !automaticPreview))return;
+        if(!app.Settings.SmartActivities || expanded || userHidden || TuckRequested || !IsVisible || ScreenshotAnswerVisible || (peeking && !automaticPreview))return;
         if(!WidgetOn(kind) || kind=="media" && !MediaPreviewPolicy.AllowAutomatic(app.Settings,app.Media.Selected?.SourceAppUserModelId))return;
         if(!DiagnosticRun && app.Settings.HideFullscreen && Native.FullscreenOn(Native.ChooseScreen(app.Settings),hwnd))return;
         previewKind=kind;activityTitle=heading;activityDetail=detail;automaticPreview=true;
