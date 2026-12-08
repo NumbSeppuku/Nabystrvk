@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "NabyScape Zen Selection",
+  "version": "0.1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "zen-selection@nabyscape.app",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["websiteContent"]
+      }
+    }
+  },
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
+  "background": { "scripts": ["background.js"] },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "action": { "default_title": "NabyScape Zen Selection", "default_popup": "options.html" },
+  "commands": {
+    "answer-selection": {
+      "description": "Send the selected question and choices to NabyScape"
+    }
+  }
+}

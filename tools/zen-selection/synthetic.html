@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Synthetic NabyScape selection test</title>
+<style>
+  body { max-width: 40rem; margin: 3rem auto; font: 18px sans-serif; }
+  .covered { position: relative; }
+  .covered::after { content: "Opaque overlay"; position: absolute; inset: 0; background: #222;
+    color: white; display: grid; place-items: center; pointer-events: none; }
+</style>
+<h1>Synthetic selection test</h1>
+<p id="eligible">Which planet is closest to the Sun?<br>A. Earth<br>B. Mercury<br>C. Mars</p>
+<p class="covered">Which synthetic color is warm?<br>A. Cyan<br>B. Red</p>
+<p>Which question is this?<br>A. First<br>C. Missing a choice</p>
+<p>Highlight only the first question and its three choices. The expected selection never includes
+   this instruction, the covered neighbor, or the malformed question.</p>
+</html>

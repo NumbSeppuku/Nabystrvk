@@ -24,6 +24,9 @@ public sealed partial class SettingsWindow
             Choice("Dismiss answer after",QuickAnswer.Durations.Select(n=>n==0?"Never":$"{n} seconds").ToArray(),durations,s.QuickAnswerSeconds.ToString(),v=>s.QuickAnswerSeconds=int.Parse(v)),
             quickAnswerHotkeyState,
             UI.Text("Ask sends only your question, any pasted context, and the screen area you explicitly select and preview. NabyScape does not save these requests.",11,UI.Muted)));
+        page.Children.Add(Section("Zen selected text (experimental)",
+            Check("Allow the Zen add-on to send selected questions to Google Gemini",s.ZenSelectionEnabled,v=>s.ZenSelectionEnabled=v),
+            UI.Text("Requires the Zen add-on and its Windows helper registration. Highlight one question and its lettered choices, then use the add-on shortcut. No screenshots, audio, or history. Results appear in the visible, closed island for 10 seconds.",11,UI.Muted)));
     }
     private FrameworkElement StyleChoice(string label,string selected,Action<string> change)
     {
