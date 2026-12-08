@@ -160,7 +160,7 @@ public sealed partial class App : Application
         support.DropDownItems.Add(Localization.Text("Donate with Saweria"),null,(_,_)=>Dispatcher.Invoke(()=>SupportLinks.Open(SupportLinks.Saweria,Store.Log)));
         support.DropDownItems.Add(Localization.Text("Donate with Ko-fi"),null,(_,_)=>Dispatcher.Invoke(()=>SupportLinks.Open(SupportLinks.KoFi,Store.Log)));
         menu.Items.Add(support);
-        menu.Items.Add(Localization.Text("Quit"),null,(_,_)=>Dispatcher.Invoke(Quit));
+        menu.Items.Add(LocalPreview.Enabled?"Quit NabyScape Preview":Localization.Text("Quit"),null,(_,_)=>Dispatcher.Invoke(Quit));
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowSettings);
         overlay=new OverlayWindow(this);MainWindow=overlay;StartupTrace.Attach(overlay,e.Args,Store.Log);overlay.Show();Previews=new(this,overlay.OpenFeaturePage);
         Assistant.Changed+=RefreshAssistantTray;if(diagnosticPath==null && !LocalPreview.Enabled)Assistant.StartBackgroundFeatures();
@@ -214,7 +214,7 @@ public sealed partial class App : Application
             else if(Array.Exists(e.Args,a=>a=="--settings"))ShowSettings();
         }
     }
-    private void RefreshAssistantTray(){PrivateDiagnostics.SetServiceState(DiagnosticService.Assistant,!Assistant.Options.Enabled?DiagnosticServiceState.Disabled:Assistant.State==AssistantState.Error?DiagnosticServiceState.Failed:Assistant.Busy?DiagnosticServiceState.Busy:DiagnosticServiceState.Ready);if(tray!=null)tray.Text=Assistant.VoiceConnected?"NabyScape · Voice microphone on":Assistant.WakeListening?"NabyScape · Wake microphone on":Assistant.WakeArmed?"NabyScape · Wake word preparing":"NabyScape";}
+    private void RefreshAssistantTray(){PrivateDiagnostics.SetServiceState(DiagnosticService.Assistant,!Assistant.Options.Enabled?DiagnosticServiceState.Disabled:Assistant.State==AssistantState.Error?DiagnosticServiceState.Failed:Assistant.Busy?DiagnosticServiceState.Busy:DiagnosticServiceState.Ready);if(tray!=null)tray.Text=LocalPreview.Name+(Assistant.VoiceConnected?" · Voice microphone on":Assistant.WakeListening?" · Wake microphone on":Assistant.WakeArmed?" · Wake word preparing":"");}
     public void CheckCountdowns()
     {
         var now=DateTimeOffset.UtcNow;bool changed=false;
