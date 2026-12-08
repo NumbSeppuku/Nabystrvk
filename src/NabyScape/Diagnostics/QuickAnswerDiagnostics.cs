@@ -215,6 +215,8 @@ internal static class QuickAnswerDiagnostics
             window.Close();
         }
 
+        CheckStartupHotkey(app,check);
+
         TextBox? TextFieldOrNull(Window target,string name)=>Diagnostics.Descendants(target).OfType<TextBox>().FirstOrDefault(t=>AutomationProperties.GetName(t)==name);
         TextBox TextField(Window target,string name)=>TextFieldOrNull(target,name)??throw new InvalidOperationException("Missing field: "+name);
         Button Button(Window target,string name)=>Diagnostics.Descendants(target).OfType<Button>().First(b=>Equals(b.Content,name));
@@ -229,6 +231,33 @@ internal static class QuickAnswerDiagnostics
             bitmap.Render(target);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
             using var file=File.Create(Path.Combine(directory,name+".png"));png.Save(file);
+        }
+    }
+
+    private static void CheckStartupHotkey(App app,Action<string,bool> check)
+    {
+        var settings=app.Settings;
+        var previous=(settings.QuickAnswerEnabled,settings.QuickAnswerModifiers,settings.QuickAnswerKey);
+        (settings.QuickAnswerEnabled,settings.QuickAnswerModifiers,settings.QuickAnswerKey)=(true,"Ctrl+Alt","A");
+        var startupIsland=new OverlayWindow(app){DiagnosticRun=true,ShowActivated=false};
+        var attempts=0;
+        (IntPtr Window,int Id,uint Modifiers,uint Key) registration=default;
+        startupIsland.DiagnosticHotkeyRegistration=(window,id,modifiers,key)=>{
+            attempts++;
+            registration=(window,id,modifiers,key);
+            return true;
+        };
+        try
+        {
+            var handle=new WindowInteropHelper(startupIsland).EnsureHandle();
+            check("A saved Quick Answer shortcut registers once when the island HWND is created",
+                handle!=IntPtr.Zero && attempts==1 && registration==(handle,0x4C58,0x4003u,(uint)'A'));
+        }
+        finally
+        {
+            (settings.QuickAnswerEnabled,settings.QuickAnswerModifiers,settings.QuickAnswerKey)=previous;
+            startupIsland.Cleanup();
+            startupIsland.Close();
         }
     }
 }
