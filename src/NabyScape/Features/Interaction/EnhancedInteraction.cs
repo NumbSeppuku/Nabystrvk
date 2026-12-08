@@ -81,6 +81,7 @@ public sealed partial class OverlayWindow
         if(hotkeyRegistered)UnregisterHotKey(hwnd,HotkeyId);
         if(visibilityHotkeyRegistered)UnregisterHotKey(hwnd,VisibilityHotkeyId);
         if(tuckHotkeyRegistered)UnregisterHotKey(hwnd,TuckHotkeyId);
+        bool screenshotWasRegistered=quickAnswerHotkeyRegistered;
         if(quickAnswerHotkeyRegistered)UnregisterHotKey(hwnd,QuickAnswerHotkeyId);
         quickAnswerHotkeyRegistered=false;
         hotkeyRegistered=visibilityHotkeyRegistered=tuckHotkeyRegistered=false;HotkeyError=HotkeyPolicy.Conflict(app.Settings,"Panel");VisibilityHotkeyError=HotkeyPolicy.Conflict(app.Settings,"Visibility");TuckHotkeyError=HotkeyPolicy.Conflict(app.Settings,"Tuck");
@@ -95,7 +96,11 @@ public sealed partial class OverlayWindow
             quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,Modifiers(s.QuickAnswerModifiers)|0x4000,(uint)s.QuickAnswerKey[0]);
             if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Screenshot Quick Answer shortcut is in use. Choose another combination in Settings.";
         }
-        if(!s.QuickAnswerEnabled)ClearScreenshotAnswer();
+        if(!s.QuickAnswerEnabled)
+        {
+            ClearScreenshotAnswer();
+            if(screenshotWasRegistered)CloseQuickAnswer();
+        }
     }
 
     private void AutomaticActivity(string kind,string heading,string detail)

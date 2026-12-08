@@ -37,6 +37,7 @@ internal static class QuickAnswerDiagnostics
         await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
         check("Turning the shortcut off clears the notice and prevents another invocation",
             !ScreenshotNoticeVisible() && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
+        settings.QuickAnswerEnabled=true;app.ChangeSettings();
         var preferences=new SettingsWindow(app){ShowActivated=false};
         preferences.OpenAiSettings();
         preferences.Show();
