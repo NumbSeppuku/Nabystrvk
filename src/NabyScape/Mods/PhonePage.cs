@@ -27,7 +27,7 @@ namespace NabyScape;
 internal static class ModPhone
 {
     private const string WindowTitle = "NabyScape Phone";
-    private static readonly string OptionsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape", "mod-phone.txt");
+    private static readonly string OptionsPath = Path.Combine(LocalPreview.ActiveProfile, "mod-phone.txt");
     private static Dictionary<string, string>? options;
     private static Process? process;
     private static readonly object logLock = new();

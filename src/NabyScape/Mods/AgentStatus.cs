@@ -33,7 +33,7 @@ internal sealed record ModAgentStatusEntry(string Thread, string Objective, Date
 internal static class ModAgentStatus
 {
     internal static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(15);
-    private static readonly string AppFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape");
+    private static readonly string AppFolder = LocalPreview.ActiveProfile;
     internal static readonly string StatusFolder = System.IO.Path.Combine(AppFolder, "agent-status");
     private static readonly string OptionsPath = System.IO.Path.Combine(AppFolder, "mod-agent-status.txt");
     private static FileSystemWatcher? watcher;

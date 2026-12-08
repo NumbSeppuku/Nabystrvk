@@ -374,9 +374,10 @@ public static class StartupService
 {
     private const string Key=@"Software\Microsoft\Windows\CurrentVersion\Run";
     public static bool Enabled()
-    { using var key=Registry.CurrentUser.OpenSubKey(Key); return key?.GetValue("NabyScape")!=null || key?.GetValue("BillyNabilaIsland")!=null || key?.GetValue("LumaIsland")!=null; }
+    { if(LocalPreview.Enabled)return false;using var key=Registry.CurrentUser.OpenSubKey(Key); return key?.GetValue("NabyScape")!=null || key?.GetValue("BillyNabilaIsland")!=null || key?.GetValue("LumaIsland")!=null; }
     public static void Set(bool enabled)
     {
+        if(LocalPreview.Enabled)throw new InvalidOperationException("Windows startup is disabled in Preview.");
         using var key=Registry.CurrentUser.CreateSubKey(Key);
         if(enabled) key.SetValue("NabyScape","\""+Environment.ProcessPath+"\" --background");
         else key.DeleteValue("NabyScape",false);

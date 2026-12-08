@@ -34,7 +34,7 @@ public sealed class ModTaskDetail
 
 public sealed partial class OverlayWindow
 {
-    private static readonly string ModDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape");
+    private static readonly string ModDataDirectory = LocalPreview.ActiveProfile;
     private static string ModDetailsFile => Path.Combine(ModDataDirectory, "mod-task-details.json");
     private static string ModImagesDirectory => Path.Combine(ModDataDirectory, "mod-task-images");
     private static readonly string[] ModImageExtensions = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff" };
