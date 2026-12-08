@@ -47,7 +47,7 @@ internal static class ModGoogleCalendar
     public static readonly string[] Palette = { "#99A6C3", "#DCC7AE", "#A7C4B5", "#C9A9C7", "#D7A6A0", "#B8C08F" };
     private static readonly IAssistantKeys keys = new AssistantKeys();   // link per feed: NabyScape/Assistant/<feed id>
     private static readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = true }) { Timeout = TimeSpan.FromSeconds(30) };
-    private static readonly string StorePath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape", "mod-calendars.json");
+    private static readonly string StorePath = System.IO.Path.Combine(LocalPreview.ActiveProfile, "mod-calendars.json");
     private static List<ModCalendarFeed>? feeds;
     private static List<CalendarEvent> events = new();
     private static HashSet<string> allDay = new();

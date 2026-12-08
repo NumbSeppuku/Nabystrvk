@@ -77,6 +77,7 @@ public sealed partial class OverlayWindow
         =>DiagnosticRun && DiagnosticHotkeyRegistration is {} registration?registration(window,id,modifiers,key):RegisterHotKey(window,id,modifiers,key);
     private void ConfigureHotkey()
     {
+        if(LocalPreview.Enabled){HotkeyError=VisibilityHotkeyError=TuckHotkeyError=QuickAnswerHotkeyError="Global shortcuts are disabled in Preview.";return;}
         if(hwnd==IntPtr.Zero)return;
         if(hotkeyRegistered)UnregisterHotKey(hwnd,HotkeyId);
         if(visibilityHotkeyRegistered)UnregisterHotKey(hwnd,VisibilityHotkeyId);

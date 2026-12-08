@@ -40,7 +40,7 @@ public sealed partial class SettingsWindow : Window
     private readonly TextBlock hotkeyState=UI.Caption("",11,UI.Muted);
     public SettingsWindow(App app)
     {
-        this.app=app;SettingsTheme.Apply(ThemeInk.IsLight,false);savedSettings=System.Text.Json.JsonSerializer.SerializeToElement(app.Settings);UI.LocalizedName(status,"Settings status");Accessibility.Live(status);Title=Localization.Text("NabyScape · Settings");Width=1100;Height=780;MinWidth=480;MinHeight=300;WindowStartupLocation=WindowStartupLocation.Manual;
+        this.app=app;SettingsTheme.Apply(ThemeInk.IsLight,false);savedSettings=System.Text.Json.JsonSerializer.SerializeToElement(app.Settings);UI.LocalizedName(status,"Settings status");Accessibility.Live(status);Title=LocalPreview.Enabled?"NabyScape Preview · Settings":Localization.Text("NabyScape · Settings");Width=1100;Height=780;MinWidth=480;MinHeight=300;WindowStartupLocation=WindowStartupLocation.Manual;
         Background=Accessibility.HighContrast?SystemColors.WindowBrush:SettingsTheme.Void;Foreground=Accessibility.HighContrast?SystemColors.WindowTextBrush:SettingsTheme.Bone;FontFamily=SettingsTheme.Body;FontSize=13;
         Icon=System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/island.ico"));
         Resources[typeof(CheckBox)]=FindResource("SettingsSwitch");
@@ -322,15 +322,21 @@ public sealed partial class SettingsWindow : Window
     {
         LanguageAndAccessibilitySettings();
         var s=app.Settings;
-        UpdatesSection();DiagnosticsSection();NotificationSettings();
+        if(LocalPreview.Enabled)page.Children.Add(Section("NabyScape Preview",UI.Caption("This copy uses separate settings. Global shortcuts, Windows startup and updates are off. Preview credentials are forgotten when you quit.",12,UI.Muted)));
+        else UpdatesSection();
+        DiagnosticsSection();NotificationSettings();
         var startup=new CheckBox{Content=Localization.Text("Start automatically when signing in to Windows"),IsChecked=s.AutoStart};
         UI.LocalizedName(startup,"Start automatically when signing in to Windows");        startup.Click+=(_,_)=>
         {
             try {StartupService.Set(startup.IsChecked==true);s.AutoStart=startup.IsChecked==true;Save();}
             catch(Exception ex) {startup.IsChecked=StartupService.Enabled();s.AutoStart=startup.IsChecked==true;status.Text="Could not change startup: "+ex.Message;app.Store.Log(ex);}
         };
-        page.Children.Add(Section("Behavior",UI.CaptionButton("Open setup guide",app.ShowWelcome),startup,UI.Caption("Launch NabyScape for this Windows user when you sign in. You can turn this off at any time.",11,UI.Muted),UI.Caption("NabyScape keeps running when you close Settings. Quit from the system tray.",12,UI.Muted)));
-        page.Children.Add(Section("Local storage",UI.Caption("Preferences and timers stay on this device. No account required.",12,UI.Muted),UI.CaptionButton("Open settings folder",()=>ShortcutService.Open(new(){Target=app.Store.DirectoryPath})),UI.CaptionButton("Uninstall NabyScape…",()=>{try{Installer.OpenUninstaller();}catch(Exception ex){app.Notify("Uninstall NabyScape",ex.Message);}}),UI.Caption("Uninstall can remove downloaded speech models, caches, history and saved connections too.",11,UI.Muted),UI.CaptionButton("Quit NabyScape",app.Quit)));
+        if(LocalPreview.Enabled)page.Children.Add(Section("Preview storage",UI.CaptionButton("Open preview settings folder",()=>ShortcutService.Open(new(){Target=app.Store.DirectoryPath})),UI.CaptionButton("Quit NabyScape Preview",app.Quit)));
+        else
+        {
+            page.Children.Add(Section("Behavior",UI.CaptionButton("Open setup guide",app.ShowWelcome),startup,UI.Caption("Launch NabyScape for this Windows user when you sign in. You can turn this off at any time.",11,UI.Muted),UI.Caption("NabyScape keeps running when you close Settings. Quit from the system tray.",12,UI.Muted)));
+            page.Children.Add(Section("Local storage",UI.Caption("Preferences and timers stay on this device. No account required.",12,UI.Muted),UI.CaptionButton("Open settings folder",()=>ShortcutService.Open(new(){Target=app.Store.DirectoryPath})),UI.CaptionButton("Uninstall NabyScape…",()=>{try{Installer.OpenUninstaller();}catch(Exception ex){app.Notify("Uninstall NabyScape",ex.Message);}}),UI.Caption("Uninstall can remove downloaded speech models, caches, history and saved connections too.",11,UI.Muted),UI.CaptionButton("Quit NabyScape",app.Quit)));
+        }
         var resetCategory=new ComboBox{ItemsSource=PreferenceReset.Categories.Where(pair=>pair.Value.Length>0).Select(pair=>CategoryTitle(pair.Key)).ToArray(),SelectedIndex=0};UI.LocalizedName(resetCategory,"Preference reset category");
         page.Children.Add(Section("Reset preferences",UI.Text(PreferenceReset.Summary(null),11,UI.Muted),UI.Caption("Choose a category to reset only its preferences; for example Appearance keeps your current layout.",11,UI.Muted),resetCategory,UI.CaptionButton("Reset this category",()=>ResetPreferences(CategoryId(resetCategory.SelectedItem?.ToString()??"Look & colors"))),UI.CaptionButton("Reset all preferences",()=>ResetPreferences(null)),UI.CaptionButton("Restore last preference backup",RestorePreferences)));
         page.Children.Add(Section("About NabyScape",UI.Text("Version "+typeof(App).Assembly.GetName().Version!.ToString(3)+" · Windows · "+RuntimePlatform.Rid,14),UI.Caption("Media controls depend on support from your media app. Battery appears on devices with a battery. Transparency controls opacity; glass uses a dark gradient and reflections.",12,UI.Muted),UI.Caption("Focus sessions run in NabyScape and do not change Windows Do Not Disturb.",12,UI.Muted),AboutSupport()));

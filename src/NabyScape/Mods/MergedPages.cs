@@ -150,7 +150,7 @@ public sealed partial class OverlayWindow
     }
 
     // Column ratios the user dragged to, per page, kept in a small file next to NabyScape's data.
-    private static readonly string ModLayoutFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape", "mod-layout.txt");
+    private static readonly string ModLayoutFile = System.IO.Path.Combine(LocalPreview.ActiveProfile, "mod-layout.txt");
     private static System.Collections.Generic.Dictionary<string, double>? modRatios;
     private static System.Collections.Generic.Dictionary<string, double> ModRatios
     {

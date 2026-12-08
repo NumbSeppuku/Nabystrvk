@@ -60,7 +60,7 @@ public sealed class ModCalendarData
 
 internal static class ModCalendarExtras
 {
-    private static readonly string FilePath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NabyScape", "mod-calendar-extras.json");
+    private static readonly string FilePath = System.IO.Path.Combine(LocalPreview.ActiveProfile, "mod-calendar-extras.json");
     private static ModCalendarData? data;
 
     private static ModCalendarData Data

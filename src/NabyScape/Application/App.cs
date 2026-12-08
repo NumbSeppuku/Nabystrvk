@@ -50,7 +50,7 @@ public sealed partial class App : Application
     }
     private void ConfigureDownloads()
     {
-        if(diagnosticMode)return;
+        if(diagnosticMode || LocalPreview.Enabled)return;
         string key=Settings.DownloadsEnabled+"|"+Settings.DownloadsFolder;if(key==downloadConfiguration)return;downloadConfiguration=key;
         Downloads?.Configure(false,"");downloadEpoch++;
         try{Downloads?.Configure(Settings.DownloadsEnabled,Settings.DownloadsEnabled?(Settings.DownloadsFolder.Length==0?DownloadArrivals.KnownFolder():Settings.DownloadsFolder):"");}
@@ -96,11 +96,11 @@ public sealed partial class App : Application
         var culture=System.Globalization.CultureInfo.GetCultureInfo("en-US");
         System.Globalization.CultureInfo.DefaultThreadCurrentCulture=culture;
         System.Globalization.CultureInfo.DefaultThreadCurrentUICulture=culture;
-        if(Array.Exists(args,a=>a=="--update-handoff")){Environment.ExitCode=UpdateHandoff.Run();return;}
+        if(Array.Exists(args,a=>a=="--update-handoff")){Environment.ExitCode=LocalPreview.Enabled?1:UpdateHandoff.Run();return;}
         if(WindowFixture.TryRun(args))return;
-        if(Array.Exists(args,a=>a=="--exit")) {try {using var signal=EventWaitHandle.OpenExisting("Local\\LumaIsland.Exit");signal.Set();}catch(WaitHandleCannotBeOpenedException){}return;}
+        if(Array.Exists(args,a=>a=="--exit")) {try {using var signal=EventWaitHandle.OpenExisting(LocalPreview.Instance+".Exit");signal.Set();}catch(WaitHandleCannotBeOpenedException){}return;}
         if(Array.Exists(args,a=>a=="--self-test")) { SelfTests.Run(args);return; }
-        if(Array.Exists(args,a=>a=="--install") || Path.GetFileNameWithoutExtension(Environment.ProcessPath!).EndsWith("-Setup",StringComparison.OrdinalIgnoreCase)) { Installer.Run(args);return; }
+        if(Array.Exists(args,a=>a=="--install") || Path.GetFileNameWithoutExtension(Environment.ProcessPath!).EndsWith("-Setup",StringComparison.OrdinalIgnoreCase)) { if(LocalPreview.Enabled)Environment.ExitCode=1;else Installer.Run(args);return; }
         new App().Run();
     }
     protected override void OnStartup(StartupEventArgs e)
@@ -111,7 +111,7 @@ public sealed partial class App : Application
         bool assistantFixture=Array.Exists(e.Args,a=>a=="--assistant-only") && Array.Exists(e.Args,a=>a=="--diagnostics");
         bool showcaseFixture=Array.Exists(e.Args,a=>a=="--showcase") && Array.Exists(e.Args,a=>a=="--diagnostics");
         bool isolatedFixture=Array.Exists(e.Args,a=>a=="--isolated-diagnostics") && Array.IndexOf(e.Args,"--diagnostics") is int diagnosticAt && diagnosticAt>=0 && diagnosticAt+1<e.Args.Length;
-        string instance=isolatedFixture?"Local\\LumaIsland.IsolatedDiagnostics":showcaseFixture?"Local\\LumaIsland.Showcase":assistantFixture?"Local\\LumaIsland.AssistantDiagnostics":"Local\\LumaIsland";
+        string instance=LocalPreview.Enabled?LocalPreview.Instance:isolatedFixture?"Local\\LumaIsland.IsolatedDiagnostics":showcaseFixture?"Local\\LumaIsland.Showcase":assistantFixture?"Local\\LumaIsland.AssistantDiagnostics":LocalPreview.Instance;
         mutex=new Mutex(true,instance+".Desktop",out var created);
         if(!created) {try {using var signal=EventWaitHandle.OpenExisting(instance+".OpenSettings");signal.Set();}catch(WaitHandleCannotBeOpenedException){}Shutdown();return; }
         openEvent=new EventWaitHandle(false,EventResetMode.AutoReset,instance+".OpenSettings");
@@ -123,19 +123,23 @@ public sealed partial class App : Application
         var diagnosticIndex=Array.IndexOf(e.Args,"--diagnostics");
         var diagnosticPath=diagnosticIndex>=0 && diagnosticIndex+1<e.Args.Length ? e.Args[diagnosticIndex+1] : null;
         diagnosticMode=diagnosticPath!=null;
-        Store=new(diagnosticPath==null ? null : Path.Combine(diagnosticPath,"test-profile"));bool existingProfile=File.Exists(Path.Combine(Store.DirectoryPath,"settings.json"));Settings=diagnosticPath==null?Store.Load<Settings>("settings"):new Settings();Settings.Normalize();Localization.Configure(Settings);Settings.AutoStart=StartupService.Enabled();
+        Store=new(diagnosticPath!=null?Path.Combine(diagnosticPath,"test-profile"):LocalPreview.Enabled?LocalPreview.Profile:null);
+        bool existingProfile=File.Exists(Path.Combine(Store.DirectoryPath,"settings.json"));
+        Settings=diagnosticPath==null?Store.Load<Settings>("settings"):new Settings();
+        if(LocalPreview.Enabled && !existingProfile)Settings.DockEdge="Bottom";
+        Settings.Normalize();Localization.Configure(Settings);Settings.AutoStart=StartupService.Enabled();
         if(assistantFixture || isolatedFixture){Settings.HotkeyEnabled=Settings.VisibilityHotkeyEnabled=Settings.TuckHotkeyEnabled=Settings.QuickAnswerEnabled=false;Settings.HideFullscreen=Settings.HideMaximized=false;}
-        Updates=new(Store,Array.Exists(e.Args,a=>a=="--stage3-only")?new Stage3Diagnostics.Network():null,stagingDirectory:diagnosticPath!=null?Path.Combine(Store.DirectoryPath,"updates"):null);
+        Updates=new(Store,Array.Exists(e.Args,a=>a=="--stage3-only")?new Stage3Diagnostics.Network():null,stagingDirectory:diagnosticPath!=null || LocalPreview.Enabled?Path.Combine(Store.DirectoryPath,"updates"):null);
         ApplyAppearance();
         Motion.Configure(Settings);
         Session=diagnosticPath==null?Store.Load<SessionState>("session"):new SessionState();Session.Timer??=new();Session.Focus??=new();Session.Stopwatch??=new();Session.Stopwatch.Recover();
         DispatcherUnhandledException+=(_,args)=> { Store.Log(args.Exception);args.Handled=true;Notify("Something went wrong", "The operation failed. Details were saved to errors.log."); };
-        Audio=new(Store.Log){SpectrumEnabled=Settings.WaveformSource=="Spectrum"};Media=new(Store.Log);Media.Configure(Settings);Productivity=new(Store,Store.Log,diagnosticPath==null);Productivity.SetClipboardEnabled(Settings.ClipboardHistory);
+        Audio=new(Store.Log){SpectrumEnabled=Settings.WaveformSource=="Spectrum"};Media=new(Store.Log);Media.Configure(Settings);Productivity=new(Store,Store.Log,diagnosticPath==null && !LocalPreview.Enabled);Productivity.SetClipboardEnabled(Settings.ClipboardHistory && !LocalPreview.Enabled);
         AmbientAudio=new(this);Weather=new(Store);
         Brightness=new();Brightness.Start(diagnosticPath==null && Settings.ReactiveFeedback && Settings.BrightnessFeedback);
         Calendar=new(Store);Awake=new();
         Assistant=new(this,diagnosticPath!=null?new AssistantMemoryKeys():null);
-        tray=new Forms.NotifyIcon{Text="NabyScape",Visible=diagnosticPath==null};
+        tray=new Forms.NotifyIcon{Text=LocalPreview.Name,Visible=diagnosticPath==null};
         using(var stream=GetResourceStream(new Uri("pack://application:,,,/Assets/island.ico")).Stream) tray.Icon=new System.Drawing.Icon(stream);
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add(Localization.Text("Open island"),null,(_,_)=>Dispatcher.Invoke(()=>overlay?.Reveal()));
@@ -145,7 +149,7 @@ public sealed partial class App : Application
         menu.Items.Add(Localization.Text("Settings"),null,(_,_)=>Dispatcher.Invoke(ShowSettings));
         menu.Items.Add(Localization.Text("Move & resize island"),null,(_,_)=>Dispatcher.Invoke(()=>overlay?.ToggleDockEditing()));
         menu.Items.Add(Localization.Text("AI companion"),null,(_,_)=>Dispatcher.Invoke(ShowAssistant));
-        menu.Items.Add("Draw on screen (Ctrl+Alt+D)",null,(_,_)=>Dispatcher.Invoke(ScreenDraw.Toggle));if(diagnosticPath==null)ScreenDraw.InitializeHotkey(); // MOD: screen drawing
+        menu.Items.Add(LocalPreview.Enabled?"Draw on screen":"Draw on screen (Ctrl+Alt+D)",null,(_,_)=>Dispatcher.Invoke(ScreenDraw.Toggle));if(diagnosticPath==null && !LocalPreview.Enabled)ScreenDraw.InitializeHotkey(); // MOD: screen drawing
         var wakeMenu=menu.Items.Add(Localization.Text("Resume wake word"),null,(_,_)=>Dispatcher.Invoke(()=>Assistant.ToggleWakeListening()));
         menu.Items.Add(Localization.Text("Stop all microphones"),null,(_,_)=>Dispatcher.Invoke(()=>Assistant.StopSession()));
         menu.Opening+=(_,_)=>{wakeMenu.Text=Localization.Text(Assistant.WakeArmed?"Pause wake word":"Resume wake word");wakeMenu.Enabled=Assistant.Options.Enabled && Assistant.Options.WakeWord.Enabled;};
@@ -159,14 +163,14 @@ public sealed partial class App : Application
         menu.Items.Add(Localization.Text("Quit"),null,(_,_)=>Dispatcher.Invoke(Quit));
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowSettings);
         overlay=new OverlayWindow(this);MainWindow=overlay;StartupTrace.Attach(overlay,e.Args,Store.Log);overlay.Show();Previews=new(this,overlay.OpenFeaturePage);
-        Assistant.Changed+=RefreshAssistantTray;if(diagnosticPath==null)Assistant.StartBackgroundFeatures();
+        Assistant.Changed+=RefreshAssistantTray;if(diagnosticPath==null && !LocalPreview.Enabled)Assistant.StartBackgroundFeatures();
         Notifications.Changed+=()=>overlay.RefreshNotice();
         Updates.UpdateAvailable+=release=>Dispatcher.BeginInvoke(()=>PostNotice(new("updates","Update available",release.Version+" · Open Settings > Application to review.")));
         Updates.DownloadReady+=()=>Dispatcher.BeginInvoke(()=>PostNotice(new("updates",Localization.Text("Update ready to install"),Localization.Text("Open Settings > Application to install and restart when ready."))));
         Downloads=new(DownloadReady,DownloadFailed);
         ExternalNotifications=new(ex=>Store.Log(ex));
         ExternalNotifications.Arrived+=toast=>{if(ExternalNotificationPolicy.Allowed(Settings,toast.App))PostNotice(new("external",toast.Title,toast.Body,null,toast.App,toast.AppId));};
-        void ConfigureExternal()=>ExternalNotifications?.Configure(Settings.ExternalNotifications && !diagnosticMode);
+        void ConfigureExternal()=>ExternalNotifications?.Configure(Settings.ExternalNotifications && !diagnosticMode && !LocalPreview.Enabled);
         SettingsChanged+=ConfigureExternal;ConfigureExternal();
         ConfigureDownloads();
         Media.Changed+=()=>PublishUpdate(RuntimeChange.Media);
@@ -195,17 +199,17 @@ public sealed partial class App : Application
         };
         tick.Start();CheckCountdowns();
         if(Store.Warning!=null) Notify("Settings recovered",Store.Warning);
-        if(!Array.Exists(e.Args,a=>a=="--background")) Notify("NabyScape is ready", "Click the island for your widgets. Right-click the tray icon for settings.");
+        if(!Array.Exists(e.Args,a=>a=="--background")) Notify(LocalPreview.Name+" is ready", "Click the island for your widgets. Right-click the tray icon for settings.");
         InitializeRuntimeRecovery();
         PrivateDiagnostics.SetServiceState(DiagnosticService.Application,DiagnosticServiceState.Ready);
         PrivateDiagnostics.Record(DiagnosticStage.Application,DiagnosticCode.Completed,startupClock.Elapsed);
-        if(diagnosticPath==null)UpdateHandoff.SignalStarted(e.Args);
-        if(diagnosticPath==null) _=Updates.Check(false,Settings.AutoCheckUpdates,Settings.AutoDownloadUpdates);
+        if(diagnosticPath==null && !LocalPreview.Enabled)UpdateHandoff.SignalStarted(e.Args);
+        if(diagnosticPath==null && !LocalPreview.Enabled) _=Updates.Check(false,Settings.AutoCheckUpdates,Settings.AutoDownloadUpdates);
         if(diagnosticPath!=null) _=Diagnostics.Run(this,overlay,diagnosticPath);
         else
         {
             bool offerWelcome=false;
-            try{offerWelcome=WelcomeSetup.ShouldOffer(Store,existingProfile);}catch(Exception ex){Store.Log(ex);}
+            try{offerWelcome=!LocalPreview.Enabled && WelcomeSetup.ShouldOffer(Store,existingProfile);}catch(Exception ex){Store.Log(ex);}
             if(offerWelcome)ShowWelcome();
             else if(Array.Exists(e.Args,a=>a=="--settings"))ShowSettings();
         }
@@ -238,7 +242,7 @@ public sealed partial class App : Application
     public void ChangeSettings()
     {
         Settings.Normalize();Media.Configure(Settings);Media.SetEnabled(MediaFeaturesWanted);Brightness.Start(!diagnosticMode && Settings.ReactiveFeedback && Settings.BrightnessFeedback);Audio.SpectrumEnabled=Settings.WaveformSource=="Spectrum";ApplyAppearance();Motion.Configure(Settings);
-        Productivity?.SetClipboardEnabled(Settings.ClipboardHistory);
+        Productivity?.SetClipboardEnabled(Settings.ClipboardHistory && !LocalPreview.Enabled);
         SettingsSaveSucceeded=false;
         try { Store.Save("settings",Settings);SettingsSaveSucceeded=true; } catch(Exception ex) { Store.Log(ex);Notify("Not saved yet","These settings will apply until you close the app."); }
         ConfigureDownloads();if(Settings.NotificationDelivery is "Off" or "Windows" || NotificationPolicy.Quiet(Settings,DateTimeOffset.UtcNow))Notifications.Clear();

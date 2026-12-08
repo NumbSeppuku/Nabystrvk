@@ -25,6 +25,15 @@ internal static class SelfTests
             Environment.ExitCode=failed==0?0:1;
         }
         WpfOptimizationTests.Run(Test);
+        if(LocalPreview.Enabled)Test("Local preview uses its own profile, mutex, and in-memory credentials",()=>
+        {
+            Assert(LocalPreview.ActiveProfile==Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NabyScape-Preview"));
+            Assert(LocalPreview.Instance==@"Local\NabyScape.Preview");
+            var id=Guid.NewGuid().ToString("N");var keys=new AssistantKeys();
+            Assert(!keys.Exists(id));keys.Write(id,"test-value");
+            Assert(new AssistantKeys().Read(id)=="test-value");keys.Remove(id);
+            Assert(!keys.Exists(id) && !StartupService.Enabled());
+        });
         if(Array.Exists(args,a=>a=="--capture-optimization-tests-only"))
         {AssistantCaptureTests.Run(Test);Finish();return;}
         Test("Factory preferences match the selected daily setup without personal content",()=>
