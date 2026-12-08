@@ -52,7 +52,7 @@ public sealed partial class OverlayWindow
     }
     private void UpdateClosedMediaIcon()
     {
-        compact.Visibility=expanded?Visibility.Collapsed:Visibility.Visible;
+        RefreshCompactVisibility();
         var now=DateTimeOffset.Now;
         bool countdown=(WidgetOn("focus") && app.Session.Focus.Remaining(now)>0 || WidgetOn("timer") && app.Session.Timer.Remaining(now)>0);
         bool cover=!FeedbackVisible && !countdown && !ClosedVoiceActivity && app.Settings.ClosedMediaIcon=="Artwork" && ClosedMediaActive && app.Media.Artwork!=null;

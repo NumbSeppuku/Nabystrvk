@@ -20,6 +20,8 @@ public sealed partial class OverlayWindow
     private bool screenshotAnswerBusy,screenshotAnswerKept,screenshotAnswerTimerPending;
     private bool ScreenshotAnswerVisible=>screenshotAnswerPanel.Visibility==Visibility.Visible;
     public event Action? ScreenshotAnswerDismissed;
+    private void RefreshCompactVisibility()
+        =>compact.Visibility=expanded?Visibility.Collapsed:ScreenshotAnswerVisible?Visibility.Hidden:Visibility.Visible;
 
     private void InitializeScreenshotAnswer()
     {
@@ -92,7 +94,7 @@ public sealed partial class OverlayWindow
         if(show!=ScreenshotAnswerVisible)
         {
             screenshotAnswerPanel.Visibility=show?Visibility.Visible:Visibility.Collapsed;
-            compact.Visibility=show?Visibility.Hidden:Visibility.Visible;
+            RefreshCompactVisibility();
             if(show)StopHoverTimers();
             SyncAssistantVisibility();
             RefreshIdleDock();
