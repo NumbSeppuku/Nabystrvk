@@ -44,19 +44,16 @@ internal static class ScreenshotAnswerNotchDiagnostics
             while(!predicate() && elapsed.ElapsedMilliseconds<milliseconds)await Task.Delay(25);
             return predicate();
         }
-        void Capture(string name)
+        async Task Capture(string name)
         {
+            await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
             island.UpdateLayout();
             var b=island.Contour.Bounds;
-            var drawing=new DrawingVisual();
-            using(var context=drawing.RenderOpen())
-            {
-                var brush=new VisualBrush(island){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=b,Stretch=Stretch.None};
-                context.DrawRectangle(brush,null,new Rect(0,0,b.Width,b.Height));
-            }
-            var bitmap=new RenderTargetBitmap((int)Math.Ceiling(b.Width),(int)Math.Ceiling(b.Height),96,96,PixelFormats.Pbgra32);
-            bitmap.Render(drawing);
-            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+            var bitmap=new RenderTargetBitmap((int)Math.Ceiling(island.ActualWidth),(int)Math.Ceiling(island.ActualHeight),96,96,PixelFormats.Pbgra32);
+            bitmap.Render(island);
+            int x=(int)Math.Floor(b.X),y=(int)Math.Floor(b.Y);
+            var crop=new Int32Rect(x,y,(int)Math.Ceiling(b.Right)-x,(int)Math.Ceiling(b.Bottom)-y);
+            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap,crop)));
             using var file=File.Create(Path.Combine(directory,name+".png"));png.Save(file);
         }
         int dismissals=0;
@@ -74,14 +71,16 @@ internal static class ScreenshotAnswerNotchDiagnostics
         check("Answer and both actions render in the notch",await Until(()=>Visible(answer) && InNotch(text) && InNotch(keep) && InNotch(dismiss)));
         var darkInk=((SolidColorBrush)text.Foreground).Color;
         check("Answer has dark-mode contrast",ThemeInk.Contrast(darkInk,UI.Brush(IslandPalette.Collapsed(app.Settings)).Color)>=4.5);
-        Capture("screenshot-answer-dark");
+        await Capture("screenshot-answer-dark");
         app.Settings.ColorTheme="Light";app.ChangeSettings();
         island.UpdateLayout();
         var lightInk=((SolidColorBrush)text.Foreground).Color;
         check("Open answer and actions stay readable in light mode",
             Visible(answer) && InNotch(text) && InNotch(keep) && InNotch(dismiss) &&
             darkInk!=lightInk && ThemeInk.Contrast(lightInk,UI.Brush(IslandPalette.Collapsed(app.Settings)).Color)>=4.5);
-        Capture("screenshot-answer-light");
+        await Capture("screenshot-answer-light");
+        var header=((Panel)panel.Parent).Children.OfType<Button>().First();
+        check("The normal notch header does not overlap the themed result",!header.IsVisible && Visible(answer));
         Click(keep);
         await Task.Delay(10200);
         check("Keep open stops expiry",Visible(answer) && !keep.IsVisible);
