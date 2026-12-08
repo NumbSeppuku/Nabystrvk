@@ -21,7 +21,7 @@ internal static class PreferenceReset
         ["Appearance"]="Preset Radius Background Accent Opacity SettingsMaterial GlassStyle GlassStrength AlbumAccent ControlFill ControlBorder SelectionFill CategoryStyle BoldMediaTitle BoldHeadings RecentColors ColorTheme CollapsedSameColor CollapsedBackground CollapsedOpacity".Split(' '),
         ["Layout"]="FollowMonitorAnimation FollowMonitorDuration DockUnlocked PanelAutoHeight Width Height ClosedClockPosition Horizontal DockEdge DockVertical DockInset Top Monitor DisplayMode CompactLayout PanelWidth PanelMaxHeight PanelPadding PanelScale SectionGap".Split(' '),
         ["Content"]="HoverFollowsWidgets Widgets Tools HoverViews FocusMinutes BreakMinutes".Split(' '),
-        ["Controls"]=[.."HoverPeek TwoStageHover HoverWidth HoverHeight HoverDelayMs HoverDetailDelayMs SwipeDistance PanelSwipe DropReveal DetachablePreviews CoverGestures WheelAction MiddleAction VolumeStep HotkeyEnabled HotkeyKey HotkeyModifiers".Split(' '),..QuickAnswerKeys],
+        ["Controls"]=[.."HoverPeek TwoStageHover HoverWidth HoverHeight HoverDelayMs HoverDetailDelayMs SwipeDistance PanelSwipe DropReveal DetachablePreviews CoverGestures WheelAction MiddleAction VolumeStep HotkeyEnabled HotkeyKey HotkeyModifiers ZenSelectionEnabled".Split(' '),..QuickAnswerKeys],
         ["Audio"]="MediaIntegrationEnabled MediaFollowsPlayback ExcludeBrowserMedia WaveformSource WaveformSensitivity LyricsEnabled LyricsAnimation LyricsTextMode LyricsOffset ClosedMediaIcon ClosedMediaContent ReactiveFeedback WaveformIdleMotion VolumeFeedback BrightnessFeedback".Split(' '),
         ["System"]="Clock24Hour ClockSeconds ShowDate MonitorNetwork MonitorStorage MonitorProcesses".Split(' '),
         ["Launch"]="LaunchStyle".Split(' '),
@@ -68,6 +68,7 @@ internal static class PreferenceReset
         if(json.RootElement.ValueKind!=JsonValueKind.Object || !json.RootElement.TryGetProperty(nameof(Settings.Width),out _))throw new InvalidDataException("The preference backup is invalid.");
         foreach(string key in Keys(null))
         {
+            if(key==nameof(Settings.ZenSelectionEnabled))continue;
             if(PremiumPreferences.Keys.Contains(key) || AppearanceTheme.Keys.Contains(key) || key is "DisplayMode" or "SettingsMaterial" || Categories["Application"].Contains(key))continue;
             bool nullable=Nullable.GetUnderlyingType(typeof(Settings).GetProperty(key)!.PropertyType)!=null;
             bool present=json.RootElement.TryGetProperty(key,out var value);
@@ -77,7 +78,8 @@ internal static class PreferenceReset
         }
         var restored=json.RootElement.Deserialize<Settings>()??throw new InvalidDataException("The preference backup is empty.");
         var candidate=Clone(target);
-        foreach(string key in Keys(null))Copy(restored,candidate,key);
+        foreach(string key in Keys(null))
+            if(key!=nameof(Settings.ZenSelectionEnabled))Copy(restored,candidate,key);
         candidate.Normalize();Commit(store,target,candidate);
     }
     private static Settings Clone(Settings value)=>JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(value))!;

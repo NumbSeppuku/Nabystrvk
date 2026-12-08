@@ -1,0 +1,7 @@
+{
+  "name": "app.nabyscape.zen_selection",
+  "description": "NabyScape selected-text Quick Answer",
+  "path": "REPLACE_WITH_ABSOLUTE_PATH_TO_NABYSCAPE_EXE",
+  "type": "stdio",
+  "allowed_extensions": ["zen-selection@nabyscape.app"]
+}
