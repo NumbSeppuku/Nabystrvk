@@ -148,10 +148,11 @@ public sealed partial class OverlayWindow
     private bool modAgentPulsing;
     private const double ModAgentTextMax = 300, ModAgentDotRoom = 13;
 
-    private bool ModAgentStatusShown => ModAgentStatus.Live.Count > 0 && IdleContent && !TuckRequested && !dockEditing;
+    private bool ModAgentStatusShown => !app.IsolatedDiagnostics && ModAgentStatus.Live.Count > 0 && IdleContent && !TuckRequested && !dockEditing;
 
     private void ModAddAgentStatus(Grid header)
     {
+        if (app.IsolatedDiagnostics) return;
         DockPanel.SetDock(modAgentDot, Dock.Left); DockPanel.SetDock(modAgentThread, Dock.Left); DockPanel.SetDock(modAgentMore, Dock.Right);
         modAgentStatus.Children.Add(modAgentDot); modAgentStatus.Children.Add(modAgentThread); modAgentStatus.Children.Add(modAgentMore); modAgentStatus.Children.Add(modAgentObjective);
         ToolTipService.SetInitialShowDelay(modAgentStatus, 150);
@@ -182,6 +183,7 @@ public sealed partial class OverlayWindow
     // Runs from RefreshIdleDock: the status takes the date's place on the idle island.
     private void ModRefreshAgentStatus(double headerWidth)
     {
+        if (app.IsolatedDiagnostics) return;
         var live = ModAgentStatus.Live;
         bool show = idleClosed && live.Count > 0 && !expanded;
         if (show)

@@ -122,6 +122,7 @@ internal static class Diagnostics
         {
 
             overlay.DiagnosticRun=true;app.Settings.SmartActivities=false;
+            if(app.IsolatedDiagnostics && Environment.GetCommandLineArgs().Contains("--screenshot-answer-notch-only")){await ScreenshotAnswerNotchDiagnostics.Run(app,overlay,directory,Check);return;}
             if(Environment.GetCommandLineArgs().Contains("--quick-answer-only")){await QuickAnswerDiagnostics.Run(app,overlay,directory,Check);return;}
             if(Environment.GetCommandLineArgs().Contains("--lyrics-language-live-only")){await LyricsPopoverDiagnostics.RunLanguageLive(app,directory);return;}
             if(Environment.GetCommandLineArgs().Contains("--lyrics-automatic-live-only")){await LyricsPopoverDiagnostics.RunAutomaticLive(app,directory);return;}

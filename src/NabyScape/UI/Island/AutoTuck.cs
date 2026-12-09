@@ -42,7 +42,7 @@ public sealed partial class OverlayWindow
     }
     internal Rect VisibleBounds=>VisibleContour.Bounds;
     internal bool VisiblePoint(Point point)=>point.X>=0 && point.Y>=0 && point.X<ActualWidth && point.Y<ActualHeight && dockBoundary.FillContains(point) && surface.Contour.FillContains(new Point(point.X-tuckSlide.X,point.Y-tuckSlide.Y));
-    private void ApplyEnvironmentTuck(){if(TuckRequested && !userHidden && !expanded && !peeking)SetTucked(true);else if(!TuckRequested)SetTucked(false);}
+    private void ApplyEnvironmentTuck(){if(TuckRequested && !userHidden && !expanded && !peeking && !ScreenshotAnswerVisible)SetTucked(true);else if(!TuckRequested)SetTucked(false);}
     private void SetTucked(bool value)
     {
         bool changed=tucked!=value;tucked=value;ConfigureDisplayFollow();RefreshNoticeEdge();UpdateAmbientMotion();

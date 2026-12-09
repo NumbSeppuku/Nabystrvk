@@ -33,6 +33,7 @@ public sealed partial class OverlayWindow
         // The header row sits on the closed surface, and on the open surface once expanded.
         var tone=quiet?closedTone:openTone;
         if(ThemeInk.GetTone(compact)!=tone || compact.ReadLocalValue(ThemeInk.ToneProperty)==System.Windows.DependencyProperty.UnsetValue){ThemeInk.SetTone(compact,tone);ThemeInk.Refresh(compact);}
+        ThemeInk.SetTone(screenshotAnswerPanel,tone);
     }
     // The unread-alert line under the closed dock stays visible on any collapsed color.
     private Brush ClosedAccent()

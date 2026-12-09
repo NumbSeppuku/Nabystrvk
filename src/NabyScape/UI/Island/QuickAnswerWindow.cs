@@ -226,9 +226,8 @@ public sealed partial class OverlayWindow
     private System.Drawing.Rectangle quickAnswerBounds;
     private bool openingQuickAnswer;
 
-    private void OpenQuickAnswer()
+    internal void OpenManualQuickAnswer()
     {
-        if(!quickAnswerHotkeyRegistered)return;
         var ai=app.Assistant;
         ShowQuickAnswer(ai.QuickAnswerUnavailable,ai.AskQuickAnswer,()=>ai.QuickAnswerScreenUnavailable);
     }
@@ -267,6 +266,7 @@ public sealed partial class OverlayWindow
 
     private void CleanupQuickAnswer()
     {
+        CancelScreenshotAnswer();
         CloseQuickAnswer();
         if(quickAnswerHotkeyRegistered)UnregisterHotKey(hwnd,QuickAnswerHotkeyId);
         quickAnswerHotkeyRegistered=false;

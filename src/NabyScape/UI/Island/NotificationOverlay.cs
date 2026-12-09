@@ -22,6 +22,7 @@ public sealed partial class OverlayWindow
         noticeEdge.Margin=new(0,app.Settings.Height-4,0,0);
         bool waiting=app.Notifications.Current!=null || app.Notifications.Unread>0;
         noticeEdge.Visibility=waiting && !expanded && !peeking?Visibility.Visible:Visibility.Collapsed;
+        RefreshScreenshotAnswer();
     }
     internal bool ManuallyHidden=>userHidden;
     internal bool NotificationBusy=>expanded || peeking || FeedbackVisible || fileDragActive || PeekInteractionActive || PointerInside();

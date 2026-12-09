@@ -9,7 +9,7 @@ namespace NabyScape;
 internal static class PreferenceReset
 {
     private static readonly string[] QuickAnswerKeys=[
-        nameof(Settings.QuickAnswerEnabled),nameof(Settings.QuickAnswerKey),nameof(Settings.QuickAnswerModifiers),nameof(Settings.QuickAnswerSeconds)];
+        nameof(Settings.QuickAnswerEnabled),nameof(Settings.QuickAnswerKey),nameof(Settings.QuickAnswerModifiers),nameof(Settings.QuickAnswerSeconds),nameof(Settings.ScreenshotAnswerConsent)];
     internal static readonly Dictionary<string,string[]> Categories=new()
     {
         ["Ambience"]="CoverAmbient ClosedAmbient AmbientStrength AmbientSpread AmbientMotion AmbientScope AmbientWidgets AmbientColorSource AmbientCustomColor AmbientSecondaryColor AmbientPalette AmbientDirection AmbientHeight AmbientBalance AmbientSoftness AmbientAudioResponse AmbientSensitivity".Split(' '),
@@ -58,7 +58,8 @@ internal static class PreferenceReset
         foreach(string key in Keys(category))Copy(defaults,candidate,key);
         candidate.Normalize();
         // Backup must succeed before either persisted or live preferences change.
-        store.Save("preference-backup",target);
+        var backup=Clone(target);backup.ScreenshotAnswerConsent=null;
+        store.Save("preference-backup",backup);
         Commit(store,target,candidate);
     }
     internal static void Restore(Store store,Settings target)
@@ -68,6 +69,7 @@ internal static class PreferenceReset
         if(json.RootElement.ValueKind!=JsonValueKind.Object || !json.RootElement.TryGetProperty(nameof(Settings.Width),out _))throw new InvalidDataException("The preference backup is invalid.");
         foreach(string key in Keys(null))
         {
+            if(key==nameof(Settings.ScreenshotAnswerConsent))continue;
             if(PremiumPreferences.Keys.Contains(key) || AppearanceTheme.Keys.Contains(key) || key is "DisplayMode" or "SettingsMaterial" || Categories["Application"].Contains(key))continue;
             bool nullable=Nullable.GetUnderlyingType(typeof(Settings).GetProperty(key)!.PropertyType)!=null;
             bool present=json.RootElement.TryGetProperty(key,out var value);
@@ -78,12 +80,14 @@ internal static class PreferenceReset
         var restored=json.RootElement.Deserialize<Settings>()??throw new InvalidDataException("The preference backup is empty.");
         var candidate=Clone(target);
         foreach(string key in Keys(null))Copy(restored,candidate,key);
+        candidate.ScreenshotAnswerConsent=null;
         candidate.Normalize();Commit(store,target,candidate);
     }
     private static Settings Clone(Settings value)=>JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(value))!;
     private static void Copy(Settings source,Settings target,string key){var property=typeof(Settings).GetProperty(key)!;property.SetValue(target,property.GetValue(source));}
     private static void Commit(Store store,Settings target,Settings candidate)
     {
+        if(!candidate.QuickAnswerEnabled)candidate.ScreenshotAnswerConsent=null;
         store.Save("settings",candidate);
         foreach(var property in typeof(Settings).GetProperties().Where(p=>p.CanWrite))property.SetValue(target,property.GetValue(candidate));
     }
@@ -91,16 +95,6 @@ internal static class PreferenceReset
 
 internal static class HotkeyPolicy
 {
-    internal static string QuickAnswerConflict(Settings s)
-    {
-        if(!s.QuickAnswerEnabled)return "";
-        var shortcuts=new[]{("open / close",s.HotkeyEnabled,s.HotkeyModifiers,s.HotkeyKey),
-            ("hide / show",s.VisibilityHotkeyEnabled,s.VisibilityHotkeyModifiers,s.VisibilityHotkeyKey),
-            ("tuck",s.TuckHotkeyEnabled,s.TuckHotkeyModifiers,s.TuckHotkeyKey),("screen drawing",true,"Ctrl+Alt","D")};
-        var other=shortcuts.FirstOrDefault(v=>v.Item2 && v.Item3==s.QuickAnswerModifiers && v.Item4==s.QuickAnswerKey);
-        return other.Item1==null?"":$"Quick Answer conflicts with the {other.Item1} shortcut. Choose a different key or modifiers.";
-    }
-
     internal static string Conflict(Settings s,string action)
     {
         var shortcuts=new[]{("Panel",s.HotkeyEnabled,s.HotkeyModifiers,s.HotkeyKey),("Visibility",s.VisibilityHotkeyEnabled,s.VisibilityHotkeyModifiers,s.VisibilityHotkeyKey),("Tuck",s.TuckHotkeyEnabled,s.TuckHotkeyModifiers,s.TuckHotkeyKey)};

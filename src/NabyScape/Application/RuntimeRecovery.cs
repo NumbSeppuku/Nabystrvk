@@ -54,6 +54,8 @@ public sealed partial class App
         if(recoveryDisposed || quitting || diagnosticMode)return;
         try
         {
+            if((change & (RecoveryChange.Suspend|RecoveryChange.Session|RecoveryChange.Display))!=0)
+                overlay?.CancelScreenshotAnswer();
             bool interrupted=(change & (RecoveryChange.Suspend|RecoveryChange.Session|RecoveryChange.Offline|RecoveryChange.Audio))!=0;
             if(interrupted || (change.HasFlag(RecoveryChange.Display) && Assistant.Desktop.Sharing))
             {

@@ -81,6 +81,7 @@ public sealed partial class OverlayWindow
         if(hotkeyRegistered)UnregisterHotKey(hwnd,HotkeyId);
         if(visibilityHotkeyRegistered)UnregisterHotKey(hwnd,VisibilityHotkeyId);
         if(tuckHotkeyRegistered)UnregisterHotKey(hwnd,TuckHotkeyId);
+        bool screenshotWasRegistered=quickAnswerHotkeyRegistered;
         if(quickAnswerHotkeyRegistered)UnregisterHotKey(hwnd,QuickAnswerHotkeyId);
         quickAnswerHotkeyRegistered=false;
         hotkeyRegistered=visibilityHotkeyRegistered=tuckHotkeyRegistered=false;HotkeyError=HotkeyPolicy.Conflict(app.Settings,"Panel");VisibilityHotkeyError=HotkeyPolicy.Conflict(app.Settings,"Visibility");TuckHotkeyError=HotkeyPolicy.Conflict(app.Settings,"Tuck");
@@ -89,18 +90,22 @@ public sealed partial class OverlayWindow
         if(app.Settings.VisibilityHotkeyEnabled && VisibilityHotkeyError.Length==0){visibilityHotkeyRegistered=RegisterConfiguredHotkey(hwnd,VisibilityHotkeyId,Modifiers(app.Settings.VisibilityHotkeyModifiers)|0x4000,(uint)app.Settings.VisibilityHotkeyKey[0]);if(!visibilityHotkeyRegistered)VisibilityHotkeyError="Hide / show hotkey is in use. Choose another combination in Settings.";}
         if(app.Settings.TuckHotkeyEnabled && TuckHotkeyError.Length==0){tuckHotkeyRegistered=RegisterConfiguredHotkey(hwnd,TuckHotkeyId,Modifiers(app.Settings.TuckHotkeyModifiers)|0x4000,(uint)app.Settings.TuckHotkeyKey[0]);if(!tuckHotkeyRegistered)TuckHotkeyError="Tuck hotkey is in use. Choose another combination in Settings.";}
         var s=app.Settings;
-        QuickAnswerHotkeyError=HotkeyPolicy.QuickAnswerConflict(s);
-        if(s.QuickAnswerEnabled && QuickAnswerHotkeyError.Length==0)
+        QuickAnswerHotkeyError="";
+        if(s.QuickAnswerEnabled)
         {
-            quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,Modifiers(s.QuickAnswerModifiers)|0x4000,(uint)s.QuickAnswerKey[0]);
-            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Quick Answer shortcut is in use. Choose another combination in Settings.";
+            quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,ScreenshotAnswerHotkey.RegistrationModifiers,ScreenshotAnswerHotkey.Backtick);
+            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Alt+backtick is unavailable. If another app uses it, turn off that shortcut and toggle Screenshot Quick Answer off and on.";
         }
-        if(!s.QuickAnswerEnabled)CloseQuickAnswer();
+        if(!s.QuickAnswerEnabled)
+        {
+            CancelScreenshotAnswer();
+            if(screenshotWasRegistered)CloseQuickAnswer();
+        }
     }
 
     private void AutomaticActivity(string kind,string heading,string detail)
     {
-        if(!app.Settings.SmartActivities || expanded || userHidden || TuckRequested || !IsVisible || (peeking && !automaticPreview))return;
+        if(!app.Settings.SmartActivities || expanded || userHidden || TuckRequested || !IsVisible || ScreenshotAnswerVisible || (peeking && !automaticPreview))return;
         if(!WidgetOn(kind) || kind=="media" && !MediaPreviewPolicy.AllowAutomatic(app.Settings,app.Media.Selected?.SourceAppUserModelId))return;
         if(!DiagnosticRun && app.Settings.HideFullscreen && Native.FullscreenOn(Native.ChooseScreen(app.Settings),hwnd))return;
         previewKind=kind;activityTitle=heading;activityDetail=detail;automaticPreview=true;
