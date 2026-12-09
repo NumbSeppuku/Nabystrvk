@@ -79,7 +79,7 @@ public sealed partial class App : Application
     public string HotkeyStatus=>!Settings.HotkeyEnabled?"Hotkey off":overlay?.HotkeyError.Length>0?overlay.HotkeyError:$"Active · {Settings.HotkeyModifiers}+{Settings.HotkeyKey}";
     public string VisibilityHotkeyStatus=>!Settings.VisibilityHotkeyEnabled?"Visibility shortcut off":overlay?.VisibilityHotkeyError.Length>0?overlay.VisibilityHotkeyError:$"Hide / show · {Settings.VisibilityHotkeyModifiers}+{Settings.VisibilityHotkeyKey}";
     internal string QuickAnswerHotkeyStatus=>!Settings.QuickAnswerEnabled?"Screenshot Quick Answer shortcut off":
-        overlay?.QuickAnswerHotkeyError.Length>0?overlay.QuickAnswerHotkeyError:$"Screenshot Quick Answer · {Settings.QuickAnswerModifiers}+{Settings.QuickAnswerKey}";
+        overlay?.QuickAnswerHotkeyError.Length>0?overlay.QuickAnswerHotkeyError:$"Screenshot Quick Answer · {ScreenshotAnswerHotkey.Label}";
     internal void OpenManualQuickAnswer()=>overlay?.OpenManualQuickAnswer();
 #if LOCAL_PREVIEW
     internal Task DemoScreenshotQuickAnswer()=>overlay?.DemoScreenshotQuickAnswer()??Task.CompletedTask;

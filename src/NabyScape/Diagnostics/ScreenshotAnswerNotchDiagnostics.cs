@@ -117,7 +117,7 @@ internal static class ScreenshotAnswerNotchDiagnostics
         int registrations=0;
         island.DiagnosticHotkeyRegistration=(_,_,_,_)=>{registrations++;return true;};
         app.Settings.QuickAnswerEnabled=true;app.ChangeSettings();
-        island.DispatchScreenshotAnswerHotkey();
+        island.DispatchScreenshotAnswerHotkey(new IntPtr((0xC0<<16)|1));
         await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
         check("Preview doesn't register or invoke the global shortcut",registrations==0 && !text.IsVisible);
         var settings=new SettingsWindow(app){ShowActivated=false};

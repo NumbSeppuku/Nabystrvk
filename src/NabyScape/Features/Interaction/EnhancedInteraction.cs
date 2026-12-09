@@ -90,11 +90,11 @@ public sealed partial class OverlayWindow
         if(app.Settings.VisibilityHotkeyEnabled && VisibilityHotkeyError.Length==0){visibilityHotkeyRegistered=RegisterConfiguredHotkey(hwnd,VisibilityHotkeyId,Modifiers(app.Settings.VisibilityHotkeyModifiers)|0x4000,(uint)app.Settings.VisibilityHotkeyKey[0]);if(!visibilityHotkeyRegistered)VisibilityHotkeyError="Hide / show hotkey is in use. Choose another combination in Settings.";}
         if(app.Settings.TuckHotkeyEnabled && TuckHotkeyError.Length==0){tuckHotkeyRegistered=RegisterConfiguredHotkey(hwnd,TuckHotkeyId,Modifiers(app.Settings.TuckHotkeyModifiers)|0x4000,(uint)app.Settings.TuckHotkeyKey[0]);if(!tuckHotkeyRegistered)TuckHotkeyError="Tuck hotkey is in use. Choose another combination in Settings.";}
         var s=app.Settings;
-        QuickAnswerHotkeyError=HotkeyPolicy.QuickAnswerConflict(s);
-        if(s.QuickAnswerEnabled && QuickAnswerHotkeyError.Length==0)
+        QuickAnswerHotkeyError="";
+        if(s.QuickAnswerEnabled)
         {
-            quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,Modifiers(s.QuickAnswerModifiers)|0x4000,(uint)s.QuickAnswerKey[0]);
-            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Screenshot Quick Answer shortcut is in use. Choose another combination in Settings.";
+            quickAnswerHotkeyRegistered=RegisterConfiguredHotkey(hwnd,QuickAnswerHotkeyId,ScreenshotAnswerHotkey.RegistrationModifiers,ScreenshotAnswerHotkey.Backtick);
+            if(!quickAnswerHotkeyRegistered)QuickAnswerHotkeyError="Alt+backtick is unavailable. If another app uses it, turn off that shortcut and toggle Screenshot Quick Answer off and on.";
         }
         if(!s.QuickAnswerEnabled)
         {

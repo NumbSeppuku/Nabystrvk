@@ -13,20 +13,17 @@ public sealed partial class SettingsWindow
     private void QuickAnswerControls()
     {
         var s=app.Settings;
-        string[] modifiers=["Ctrl+Alt","Ctrl+Shift","Alt+Shift"];
-        var keys=Enumerable.Range('A',26).Select(n=>((char)n).ToString()).ToArray();
         var durations=QuickAnswer.Durations.Select(n=>n.ToString()).ToArray();
         Motion.Text(quickAnswerHotkeyState,app.QuickAnswerHotkeyStatus);
         page.Children.Add(Section("Screenshot Quick Answer",
 #if LOCAL_PREVIEW
-            UI.Text("Preview uses a sample question and a mock answer. It does not take a screenshot, register the shortcut, or contact Gemini.",11,UI.Muted),
+            UI.Text("Preview uses a sample question and a mock answer. It does not take a screenshot, register Alt+backtick, or contact Gemini.",11,UI.Muted),
             UI.Text("Sample: Which planet is largest? A. Earth · B. Jupiter · C. Saturn",11,UI.Muted),
             UI.Button("Try a sample → show answer in notch",async ()=>await app.DemoScreenshotQuickAnswer())
 #else
             Check("Enable Screenshot Quick Answer shortcut",s.QuickAnswerEnabled,v=>s.QuickAnswerEnabled=v),
-            Choice("Screenshot Quick Answer modifiers",modifiers,modifiers,s.QuickAnswerModifiers,v=>s.QuickAnswerModifiers=v),
-            Choice("Screenshot Quick Answer key",keys,keys,s.QuickAnswerKey,v=>s.QuickAnswerKey=v),
             quickAnswerHotkeyState,
+            UI.Text("Alt+backtick uses the key below Esc on a US keyboard. The key may differ on other layouts.",11,UI.Muted),
             UI.Text("Automatic screenshot answers are unavailable. The shortcut shows a notice in the notch without opening the question box, taking a screenshot, or sending anything.",11,UI.Muted)
 #endif
             ));

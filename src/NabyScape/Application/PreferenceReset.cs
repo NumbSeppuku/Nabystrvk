@@ -91,16 +91,6 @@ internal static class PreferenceReset
 
 internal static class HotkeyPolicy
 {
-    internal static string QuickAnswerConflict(Settings s)
-    {
-        if(!s.QuickAnswerEnabled)return "";
-        var shortcuts=new[]{("open / close",s.HotkeyEnabled,s.HotkeyModifiers,s.HotkeyKey),
-            ("hide / show",s.VisibilityHotkeyEnabled,s.VisibilityHotkeyModifiers,s.VisibilityHotkeyKey),
-            ("tuck",s.TuckHotkeyEnabled,s.TuckHotkeyModifiers,s.TuckHotkeyKey),("screen drawing",true,"Ctrl+Alt","D")};
-        var other=shortcuts.FirstOrDefault(v=>v.Item2 && v.Item3==s.QuickAnswerModifiers && v.Item4==s.QuickAnswerKey);
-        return other.Item1==null?"":$"Quick Answer conflicts with the {other.Item1} shortcut. Choose a different key or modifiers.";
-    }
-
     internal static string Conflict(Settings s,string action)
     {
         var shortcuts=new[]{("Panel",s.HotkeyEnabled,s.HotkeyModifiers,s.HotkeyKey),("Visibility",s.VisibilityHotkeyEnabled,s.VisibilityHotkeyModifiers,s.VisibilityHotkeyKey),("Tuck",s.TuckHotkeyEnabled,s.TuckHotkeyModifiers,s.TuckHotkeyKey)};

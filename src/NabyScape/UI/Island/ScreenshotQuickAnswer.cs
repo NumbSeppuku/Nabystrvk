@@ -9,13 +9,21 @@ using System.Threading.Tasks;
 
 namespace NabyScape;
 
+internal static class ScreenshotAnswerHotkey
+{
+    internal const string Label="Alt+` (backtick)";
+    internal const uint Alt=0x0001,NoRepeat=0x4000,Backtick=0xC0;
+    internal const uint RegistrationModifiers=Alt|NoRepeat;
+    internal static bool Matches(IntPtr chord)=>unchecked((uint)chord.ToInt64())==((Backtick<<16)|Alt);
+}
+
 public sealed partial class OverlayWindow
 {
     private readonly QuickAnswerLifetime screenshotDemoLifetime=new();
 
-    internal void DispatchScreenshotAnswerHotkey()
+    internal void DispatchScreenshotAnswerHotkey(IntPtr chord)
     {
-        if(quickAnswerHotkeyRegistered)
+        if(quickAnswerHotkeyRegistered && ScreenshotAnswerHotkey.Matches(chord))
             Dispatcher.BeginInvoke(()=>{if(quickAnswerHotkeyRegistered && app.Settings.QuickAnswerEnabled)InvokeScreenshotQuickAnswer();});
     }
 

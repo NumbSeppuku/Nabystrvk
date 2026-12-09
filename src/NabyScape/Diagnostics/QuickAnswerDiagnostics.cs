@@ -22,18 +22,30 @@ internal static class QuickAnswerDiagnostics
         int registrationAttempts=0;bool acceptRegistration=false;uint modifiers=0,key=0;
         island.DiagnosticHotkeyRegistration=(_,_,m,k)=>{registrationAttempts++;modifiers=m;key=k;return acceptRegistration;};
         settings.HotkeyEnabled=settings.VisibilityHotkeyEnabled=settings.TuckHotkeyEnabled=false;
-        settings.QuickAnswerEnabled=true;settings.QuickAnswerKey="D";app.ChangeSettings();
-        check("Reserved shortcut is rejected before registration",registrationAttempts==0 && app.QuickAnswerHotkeyStatus.Contains("screen drawing"));
-        settings.QuickAnswerKey="Y";settings.QuickAnswerModifiers="Ctrl+Shift";app.ChangeSettings();
-        check("Windows registration failure is shown with the configured chord",registrationAttempts==1 && app.QuickAnswerHotkeyStatus.Contains("in use") && modifiers==0x4006 && key=='Y');
-        acceptRegistration=true;settings.QuickAnswerKey="Q";app.ChangeSettings();
-        check("A new chord registers and clears the conflict",registrationAttempts==2 && app.QuickAnswerHotkeyStatus=="Screenshot Quick Answer · Ctrl+Shift+Q");
-        island.DispatchScreenshotAnswerHotkey();
+        const int altBacktick=(0xC0<<16)|0x0001;
+        settings.QuickAnswerKey="A";settings.QuickAnswerModifiers="Ctrl+Alt";
+        settings.QuickAnswerEnabled=true;app.ChangeSettings();
+        check("A legacy Ctrl+Alt+A preference registers Alt+backtick once; Windows refusal is shown without fallback",
+            registrationAttempts==1 && app.QuickAnswerHotkeyStatus.Contains("Alt+backtick is unavailable") && modifiers==0x4001 && key==0xC0);
+        island.DispatchScreenshotAnswerHotkey(new IntPtr(altBacktick));
+        await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        check("A rejected registration cannot show a notice or open a composer",
+            !ScreenshotNoticeVisible() && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
+        settings.QuickAnswerEnabled=false;app.ChangeSettings();
+        acceptRegistration=true;settings.QuickAnswerEnabled=true;app.ChangeSettings();
+        check("Retrying the exact chord clears the conflict without changing keys",
+            registrationAttempts==2 && modifiers==0x4001 && key==0xC0 && app.QuickAnswerHotkeyStatus=="Screenshot Quick Answer · Alt+` (backtick)");
+        island.DispatchScreenshotAnswerHotkey(new IntPtr(('A'<<16)|3));
+        island.DispatchScreenshotAnswerHotkey(new IntPtr((0xBB<<16)|1));
+        await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        check("With the shortcut enabled, Ctrl+Alt+A and Alt+plus do nothing",
+            !ScreenshotNoticeVisible() && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
+        island.DispatchScreenshotAnswerHotkey(new IntPtr(altBacktick));
         await WaitFor(ScreenshotNoticeVisible);
         check("The registered shortcut action shows the safe notch notice, not a composer",
             ScreenshotNoticeVisible() && Has(island,"Nothing captured or sent") && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
         settings.QuickAnswerEnabled=false;app.ChangeSettings();
-        island.DispatchScreenshotAnswerHotkey();
+        island.DispatchScreenshotAnswerHotkey(new IntPtr(altBacktick));
         await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
         check("Turning the shortcut off clears the notice and prevents another invocation",
             !ScreenshotNoticeVisible() && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
@@ -44,7 +56,7 @@ internal static class QuickAnswerDiagnostics
         preferences.UpdateLayout();
         check("Naby AI settings expose the enable switch, shortcut and Never choice",
             Diagnostics.Descendants(preferences).OfType<CheckBox>().Any(c=>UI.Identity(c)=="Enable Screenshot Quick Answer shortcut") &&
-            Diagnostics.Descendants(preferences).OfType<ComboBox>().Any(c=>UI.Identity(c)=="Screenshot Quick Answer key") &&
+            Has(preferences,"Alt+backtick uses the key below Esc on a US keyboard") &&
             Diagnostics.Descendants(preferences).OfType<ComboBox>().Any(c=>UI.Identity(c)=="Dismiss answer after" && c.Items.Contains("Never")));
         check("Naby AI settings expose the 10-second choice",Diagnostics.Descendants(preferences).OfType<ComboBox>()
             .Any(c=>UI.Identity(c)=="Dismiss answer after" && c.Items.Contains("10 seconds")));
@@ -249,8 +261,8 @@ internal static class QuickAnswerDiagnostics
     private static void CheckStartupHotkey(App app,Action<string,bool> check)
     {
         var settings=app.Settings;
-        var previous=(settings.QuickAnswerEnabled,settings.QuickAnswerModifiers,settings.QuickAnswerKey);
-        (settings.QuickAnswerEnabled,settings.QuickAnswerModifiers,settings.QuickAnswerKey)=(true,"Ctrl+Alt","A");
+        bool previous=settings.QuickAnswerEnabled;
+        settings.QuickAnswerEnabled=true;
         var startupIsland=new OverlayWindow(app){DiagnosticRun=true,ShowActivated=false};
         var attempts=0;
         (IntPtr Window,int Id,uint Modifiers,uint Key) registration=default;
@@ -263,11 +275,11 @@ internal static class QuickAnswerDiagnostics
         {
             var handle=new WindowInteropHelper(startupIsland).EnsureHandle();
             check("A saved Quick Answer shortcut registers once when the island HWND is created",
-                handle!=IntPtr.Zero && attempts==1 && registration==(handle,0x4C58,0x4003u,(uint)'A'));
+                handle!=IntPtr.Zero && attempts==1 && registration==(handle,0x4C58,0x4001u,0xC0u));
         }
         finally
         {
-            (settings.QuickAnswerEnabled,settings.QuickAnswerModifiers,settings.QuickAnswerKey)=previous;
+            settings.QuickAnswerEnabled=previous;
             startupIsland.Cleanup();
             startupIsland.Close();
         }

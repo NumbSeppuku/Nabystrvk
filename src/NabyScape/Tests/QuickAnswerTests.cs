@@ -133,20 +133,16 @@ internal static class QuickAnswerTests
                 Assert(settings.QuickAnswerSeconds==seconds && settings.QuickAnswerKey=="A" && settings.QuickAnswerEnabled);
             }
         });
-        test("Quick Answer shortcut defers to existing shortcuts and normalizes settings",()=>
+        test("Screenshot Quick Answer uses only Alt plus the Windows US backtick key and never repeats",()=>
         {
             var s=new Settings{QuickAnswerKey="?",QuickAnswerModifiers="None",QuickAnswerSeconds=-1};
             s.Normalize();
             Assert(!s.QuickAnswerEnabled && s.QuickAnswerKey=="Q" && s.QuickAnswerModifiers=="Ctrl+Alt" && s.QuickAnswerSeconds==20);
             s.QuickAnswerEnabled=true;s.QuickAnswerSeconds=0;s.Normalize();Assert(s.QuickAnswerSeconds==0);
-            s.QuickAnswerKey=s.HotkeyKey;s.QuickAnswerModifiers=s.HotkeyModifiers;s.HotkeyEnabled=true;
-            Assert(HotkeyPolicy.QuickAnswerConflict(s).Contains("open / close") && HotkeyPolicy.Conflict(s,"Panel").Length==0);
-            s.QuickAnswerKey=s.VisibilityHotkeyKey;s.QuickAnswerModifiers=s.VisibilityHotkeyModifiers;s.VisibilityHotkeyEnabled=true;
-            Assert(HotkeyPolicy.QuickAnswerConflict(s).Contains("hide / show"));
-            s.QuickAnswerKey=s.TuckHotkeyKey;s.QuickAnswerModifiers=s.TuckHotkeyModifiers;s.TuckHotkeyEnabled=true;
-            Assert(HotkeyPolicy.QuickAnswerConflict(s).Contains("tuck"));
-            s.QuickAnswerKey="D";s.QuickAnswerModifiers="Ctrl+Alt";Assert(HotkeyPolicy.QuickAnswerConflict(s).Contains("screen drawing"));
-            s.QuickAnswerEnabled=false;Assert(HotkeyPolicy.QuickAnswerConflict(s).Length==0);
+            Assert(ScreenshotAnswerHotkey.RegistrationModifiers==0x4001 && ScreenshotAnswerHotkey.Backtick==0xC0);
+            Assert(ScreenshotAnswerHotkey.Matches(new IntPtr(0x00C00001)));
+            foreach(int wrong in new[]{0x00BB0001,0x00410003,0x00C00000,0x00C00003,0x00C00005})
+                Assert(!ScreenshotAnswerHotkey.Matches(new IntPtr(wrong)));
         });
         test("Quick Answer does not block restoring a backup created before the feature",()=>
         {
