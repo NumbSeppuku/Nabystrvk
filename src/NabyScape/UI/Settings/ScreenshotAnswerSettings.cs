@@ -18,8 +18,10 @@ public sealed partial class SettingsWindow
         var state=UI.Text("",11,UI.Muted);
         state.TextWrapping=TextWrapping.Wrap;
         var disclosure=UI.Text(
-            "Each Alt+backtick press sends one screenshot of the entire selected display to your configured Google Gemini model. It can include notifications, private material, and anything else Windows includes in the screenshot. Windows may redact protected content. No background capture. NabyScape does not save screenshots or answers; Google handles submitted data under its own terms.",11,UI.Muted);
-        disclosure.TextWrapping=TextWrapping.Wrap;
+            "Each Alt+backtick press sends one screenshot of the entire selected display to Google Gemini, including visible notifications and private material. Windows may redact protected content.",11,UI.Muted);
+        var handling=UI.Text(
+            "No background capture. NabyScape does not save screenshots or answers; Google handles submitted data under its own terms.",11,UI.Muted);
+        disclosure.TextWrapping=handling.TextWrapping=TextWrapping.Wrap;
         var label=UI.Text("Alt+backtick uses the key below Esc on a US keyboard. The key may differ on other layouts.",11,UI.Muted);
         label.TextWrapping=TextWrapping.Wrap;
         string layout="";
@@ -57,7 +59,7 @@ public sealed partial class SettingsWindow
         };
         displays.SelectionChanged+=(_,_)=>{CloseMarker();identified=null;RefreshButtons();};
         RefreshList();
-        return Section("Screenshot Quick Answer",label,disclosure,displays,
+        return Section("Screenshot Quick Answer",label,disclosure,handling,displays,
             UI.Button("Refresh displays",RefreshList),identify,enable,disable,state);
 
         void CloseMarker()
