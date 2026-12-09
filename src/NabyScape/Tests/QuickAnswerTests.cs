@@ -39,6 +39,33 @@ internal static class QuickAnswerTests
             catch(OperationCanceledException){return;}
             throw new InvalidOperationException("The cancelled sample returned an answer.");
         });
+        test("Screenshot Quick Answer encodes a synthetic monitor frame without cropping its aspect ratio",()=>
+        {
+            var data=Task.Run(async ()=>{
+                using var sample=new Windows.Graphics.Imaging.SoftwareBitmap(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,2560,1440);
+                return await ScreenshotMonitorCapture.EncodeJpeg(sample,CancellationToken.None);
+            }).GetAwaiter().GetResult();
+            const string prefix="data:image/jpeg;base64,";
+            Assert(data.StartsWith(prefix,StringComparison.Ordinal));
+            using var stream=new MemoryStream(Convert.FromBase64String(data[prefix.Length..]));
+            var jpeg=System.Windows.Media.Imaging.BitmapFrame.Create(stream);
+            Assert(jpeg.PixelWidth==2048 && jpeg.PixelHeight==1152);
+        });
+        test("Screenshot Quick Answer consent binds one display and the official image-capable Gemini profile",()=>
+        {
+            var provider=new AssistantProvider{BaseUrl="https://generativelanguage.googleapis.com/v1beta/",Protocol="Gemini",Vision=true,Model="sample"};
+            string? key=ScreenshotAnswerRequest.ProviderKey(true,provider);
+            Assert(key!=null && ScreenshotAnswerRequest.ProviderKey(false,provider)==null);
+            provider.BaseUrl="https://proxy.example/";Assert(ScreenshotAnswerRequest.ProviderKey(true,provider)==null);
+            var display=new ScreenshotDisplay(new IntPtr(1),"id","name",0,0,1920,1080,true);
+            var other=new ScreenshotDisplay(new IntPtr(2),"other","second",-1920,0,1920,1080,false);
+            var consent=new ScreenshotAnswerConsent(other.Key,ScreenshotDisplays.Fingerprint([display,other]),key!);
+            Assert(ScreenshotAnswerRequest.Select(consent,key,[other,display])==other &&
+                ScreenshotAnswerRequest.Select(consent,"different profile",[display,other])==null &&
+                ScreenshotAnswerRequest.Select(consent,key,[display,other with {Y=100}])==null);
+            var duplicate=other with{Handle=new IntPtr(8),Key=display.Key};
+            Assert(ScreenshotAnswerRequest.Select(new(display.Key,ScreenshotDisplays.Fingerprint([display,duplicate]),key!),key,[display,duplicate])==null);
+        });
         test("Quick Answer sends only explicit input through the chosen provider",()=>
         {
             var p=new AssistantProvider{Model="fixture",Vision=true,Tools=true,ImageOutput=true};
@@ -153,9 +180,11 @@ internal static class QuickAnswerTests
                 var backup=JsonSerializer.SerializeToNode(new Settings{Width=333})!.AsObject();
                 foreach(var key in backup.Select(p=>p.Key).Where(k=>k.StartsWith("QuickAnswer",StringComparison.Ordinal)).ToArray())backup.Remove(key);
                 File.WriteAllText(Path.Combine(directory.FullName,"preference-backup.json"),backup.ToJsonString());
-                var target=new Settings{Width=374,QuickAnswerEnabled=true,QuickAnswerKey="Z",QuickAnswerSeconds=0};
+                var target=new Settings{Width=374,QuickAnswerEnabled=true,QuickAnswerKey="Z",QuickAnswerSeconds=0,
+                    ScreenshotAnswerConsent=new("display","layout","provider")};
                 PreferenceReset.Restore(store,target);
-                Assert(target.Width==333 && !target.QuickAnswerEnabled && target.QuickAnswerKey=="Q" && target.QuickAnswerSeconds==20);
+                Assert(target.Width==333 && !target.QuickAnswerEnabled && target.QuickAnswerKey=="Q" && target.QuickAnswerSeconds==20 &&
+                    target.ScreenshotAnswerConsent==null);
             }
             finally{directory.Delete(true);}
         });

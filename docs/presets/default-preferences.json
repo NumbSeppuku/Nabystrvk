@@ -222,6 +222,7 @@
   "VisibilityHotkeyKey": "H",
   "VisibilityHotkeyModifiers": "Ctrl+Alt",
   "QuickAnswerEnabled": false,
+  "ScreenshotAnswerConsent": null,
   "QuickAnswerKey": "Q",
   "QuickAnswerModifiers": "Ctrl+Alt",
   "QuickAnswerSeconds": 20,

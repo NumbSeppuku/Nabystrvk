@@ -8,25 +8,18 @@ namespace NabyScape;
 public sealed partial class SettingsWindow
 {
     private readonly TextBlock brightnessState=UI.Text("",11,UI.Muted);
-    private readonly TextBlock quickAnswerHotkeyState=UI.Text("",11,UI.Muted);
-
     private void QuickAnswerControls()
     {
         var s=app.Settings;
         var durations=QuickAnswer.Durations.Select(n=>n.ToString()).ToArray();
-        Motion.Text(quickAnswerHotkeyState,app.QuickAnswerHotkeyStatus);
-        page.Children.Add(Section("Screenshot Quick Answer",
 #if LOCAL_PREVIEW
+        page.Children.Add(Section("Screenshot Quick Answer",
             UI.Text("Preview uses a sample question and a mock answer. It does not take a screenshot, register Alt+backtick, or contact Gemini.",11,UI.Muted),
             UI.Text("Sample: Which planet is largest? A. Earth · B. Jupiter · C. Saturn",11,UI.Muted),
-            UI.Button("Try a sample → show answer in notch",async ()=>await app.DemoScreenshotQuickAnswer())
+            UI.Button("Try a sample → show answer in notch",async ()=>await app.DemoScreenshotQuickAnswer())));
 #else
-            Check("Enable Screenshot Quick Answer shortcut",s.QuickAnswerEnabled,v=>s.QuickAnswerEnabled=v),
-            quickAnswerHotkeyState,
-            UI.Text("Alt+backtick uses the key below Esc on a US keyboard. The key may differ on other layouts.",11,UI.Muted),
-            UI.Text("Automatic screenshot answers are unavailable. The shortcut shows a notice in the notch without opening the question box, taking a screenshot, or sending anything.",11,UI.Muted)
+        page.Children.Add(ScreenshotAnswerControls());
 #endif
-            ));
         page.Children.Add(Section("Manual Quick Answer",
             UI.Button("Open manual Quick Answer",app.OpenManualQuickAnswer),
             Choice("Dismiss answer after",QuickAnswer.Durations.Select(n=>n==0?"Never":$"{n} seconds").ToArray(),durations,s.QuickAnswerSeconds.ToString(),v=>s.QuickAnswerSeconds=int.Parse(v)),

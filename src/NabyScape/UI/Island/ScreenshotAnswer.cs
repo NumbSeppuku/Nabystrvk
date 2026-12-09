@@ -25,6 +25,7 @@ public sealed partial class OverlayWindow
 
     private void InitializeScreenshotAnswer()
     {
+        ScreenshotAnswerDismissed+=screenshotAnswerLifetime.Cancel;
         screenshotAnswerPanel.SetBinding(HeightProperty,new Binding(nameof(Height)){Source=compact});
         screenshotAnswerPanel.ColumnDefinitions.Add(new());
         screenshotAnswerPanel.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -73,6 +74,7 @@ public sealed partial class OverlayWindow
         screenshotAnswerText.Text=string.Join(" ",text.Split(['\r','\n'],StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries));
         screenshotAnswerText.ToolTip=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,MaxWidth=360};
         screenshotAnswerKeep.Visibility=busy?Visibility.Collapsed:Visibility.Visible;
+        if(IsTucked && !userHidden && !dockEditing && app.Notifications.Current==null){SetTucked(false);Position();}
         RefreshScreenshotAnswer();
         if(ScreenshotAnswerVisible && UIElementAutomationPeer.FromElement(screenshotAnswerText) is {} peer)
             peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

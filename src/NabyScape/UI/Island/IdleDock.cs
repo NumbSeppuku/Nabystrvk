@@ -68,7 +68,7 @@ public sealed partial class OverlayWindow
             idleDate.ToolTip=idleDateDay.ToString("dddd, dd MMMM yyyy",culture);
         }
         compact.Width=ClosedContentWidth;assistantCharacterHost.Width=ClosedContentWidth;screenshotAnswerPanel.Width=ClosedContentWidth;
-        if(!expanded && !peeking && !userHidden && !TuckRequested && !dockEditing)
+        if(!expanded && !peeking && !userHidden && (!TuckRequested || ScreenshotAnswerVisible) && !dockEditing)
         {
             double target=ClosedSurfaceWidth;
             if(lastClosedWidth!=target || !motion.Active && Math.Abs(surface.SurfaceWidth-target)>.5)

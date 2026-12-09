@@ -104,6 +104,7 @@ public sealed partial class Settings
     public string TuckHotkeyKey {get;set;}="T";
     public string TuckHotkeyModifiers {get;set;}="Ctrl+Alt";
     public bool QuickAnswerEnabled {get;set;}
+    public ScreenshotAnswerConsent? ScreenshotAnswerConsent {get;set;}
     public string QuickAnswerKey {get;set;}="Q";
     public string QuickAnswerModifiers {get;set;}="Ctrl+Alt";
     public int QuickAnswerSeconds {get;set;}=QuickAnswer.DefaultSeconds;

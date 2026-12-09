@@ -98,7 +98,7 @@ public sealed partial class OverlayWindow
         }
         if(!s.QuickAnswerEnabled)
         {
-            ClearScreenshotAnswer();
+            CancelScreenshotAnswer();
             if(screenshotWasRegistered)CloseQuickAnswer();
         }
     }

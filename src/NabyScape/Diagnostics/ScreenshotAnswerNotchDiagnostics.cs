@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -110,7 +111,7 @@ internal static class ScreenshotAnswerNotchDiagnostics
         check("Result expires after about ten seconds of visible time",await Until(()=>!text.IsVisible,3000) && resumed.ElapsedMilliseconds is >=8000 and <10650 && dismissals==2);
 
         island.InvokeScreenshotQuickAnswer();
-        check("Shortcut action renders its fail-closed hint in the notch",text.IsVisible && text.Text.StartsWith("Screenshot Quick Answer is unavailable",StringComparison.Ordinal));
+        check("Shortcut action renders its fail-closed setup hint in the notch",text.IsVisible && text.Text==ScreenshotAnswerRequest.Setup);
         check("Shortcut action does not open a Quick Answer window",!app.Windows.OfType<QuickAnswerWindow>().Any());
         island.ClearScreenshotAnswer();
 #if LOCAL_PREVIEW
@@ -132,6 +133,63 @@ internal static class ScreenshotAnswerNotchDiagnostics
         }
         finally{settings.Close();}
 #else
+        var firstDisplay=new ScreenshotDisplay(new IntPtr(4),"main","Display 1",0,0,1920,1080,true);
+        var selectedDisplay=new ScreenshotDisplay(new IntPtr(9),"other","Display 2",-2560,0,2560,1440,false);
+        ScreenshotDisplay[] layout=[firstDisplay,selectedDisplay];
+        const string token="synthetic Gemini";
+        const string pixels="data:image/jpeg;base64,AQID";
+        var provider=new AssistantProvider{Protocol="Gemini",BaseUrl="https://generativelanguage.googleapis.com/v1beta/",Vision=true,Model="fixture"};
+        var transport=new QuickAnswerTests.Transport("B. Jupiter");
+        int frames=0;
+        ScreenshotDisplay? captured=null;
+        bool active=true;
+        Func<CancellationToken,Task<string>> acquire=_=>Task.FromResult(pixels);
+        island.DiagnosticScreenshotAnswer=new(()=>active,()=>layout,()=>token,
+            (display,cancel)=>{frames++;captured=display;return acquire(cancel);},
+            (image,cancel)=>QuickAnswer.Ask(true,provider,new AssistantMemoryKeys(),transport,
+                new("","",ImageDataUrl:image,Screenshot:true),cancel));
+        app.Settings.QuickAnswerEnabled=true;
+        island.InvokeScreenshotQuickAnswer();
+        check("A legacy-enabled shortcut without display consent never captures or sends",
+            Visible(ScreenshotAnswerRequest.Setup) && frames==0 && transport.Requests==0);
+        var consent=new ScreenshotAnswerConsent(selectedDisplay.Key,ScreenshotDisplays.Fingerprint(layout),token);
+        app.Settings.ScreenshotAnswerConsent=consent;
+        active=false;
+        island.InvokeScreenshotQuickAnswer();
+        check("An inactive desktop is refused before capture",Visible(ScreenshotAnswerRequest.Unavailable) && frames==0 && transport.Requests==0);
+        active=true;
+        layout=[firstDisplay];
+        island.InvokeScreenshotQuickAnswer();
+        check("A missing display fails closed without a fallback",Visible(ScreenshotAnswerRequest.Changed) && frames==0 && transport.Requests==0);
+        layout=[firstDisplay,selectedDisplay];
+        acquire=_=>{layout=[firstDisplay,selectedDisplay with {X=-2400}];return Task.FromResult(pixels);};
+        island.InvokeScreenshotQuickAnswer();
+        check("A layout change during acquisition discards the frame",Visible(ScreenshotAnswerRequest.Changed) && frames==1 && transport.Requests==0);
+        layout=[firstDisplay,selectedDisplay];
+        var pendingCapture=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken capturedToken=default;
+        acquire=cancel=>{capturedToken=cancel;return pendingCapture.Task;};
+        island.InvokeScreenshotQuickAnswer();
+        var staleToken=capturedToken;
+        acquire=_=>Task.FromResult(pixels);
+        island.InvokeScreenshotQuickAnswer();
+        pendingCapture.SetResult(pixels);
+        check("A new press cancels old acquisition and routes one frame from exactly the approved display to Gemini",
+            await Until(()=>Visible("B. Jupiter")) && staleToken.IsCancellationRequested && frames==3 && transport.Requests==1 &&
+            captured==selectedDisplay && transport.Messages[^1].ImageDataUrl==pixels && transport.ToolCount==0 &&
+            !app.Windows.OfType<QuickAnswerWindow>().Any());
+        var pendingProvider=new TaskCompletionSource<AssistantReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken providerToken=default;
+        transport.Respond=cancel=>{providerToken=cancel;return pendingProvider.Task;};
+        island.InvokeScreenshotQuickAnswer();
+        check("The live route shows provider progress in the real notch",Visible("Asking Gemini…"));
+        Click(dismiss);
+        pendingProvider.SetResult(new("Stale synthetic answer",[]));
+        await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        check("Dismiss cancels the request and suppresses a stale response",providerToken.IsCancellationRequested && !text.IsVisible);
+        island.DiagnosticScreenshotAnswer=null;
+        app.Settings.QuickAnswerEnabled=false;
+        app.Settings.ScreenshotAnswerConsent=null;
         await island.DemoScreenshotQuickAnswer();
         check("Synthetic demo returns its answer in the notch",Visible("B. Jupiter") && keep.IsVisible);
 #endif

@@ -266,7 +266,7 @@ public sealed partial class OverlayWindow
 
     private void CleanupQuickAnswer()
     {
-        screenshotDemoLifetime.Cancel();
+        CancelScreenshotAnswer();
         CloseQuickAnswer();
         if(quickAnswerHotkeyRegistered)UnregisterHotKey(hwnd,QuickAnswerHotkeyId);
         quickAnswerHotkeyRegistered=false;

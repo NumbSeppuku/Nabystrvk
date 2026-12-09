@@ -43,7 +43,7 @@ internal static class QuickAnswerDiagnostics
         island.DispatchScreenshotAnswerHotkey(new IntPtr(altBacktick));
         await WaitFor(ScreenshotNoticeVisible);
         check("The registered shortcut action shows the safe notch notice, not a composer",
-            ScreenshotNoticeVisible() && Has(island,"Nothing captured or sent") && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
+            ScreenshotNoticeVisible() && Has(island,"Nothing sent") && !Application.Current.Windows.OfType<QuickAnswerWindow>().Any());
         settings.QuickAnswerEnabled=false;app.ChangeSettings();
         island.DispatchScreenshotAnswerHotkey(new IntPtr(altBacktick));
         await island.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Background);
@@ -54,8 +54,9 @@ internal static class QuickAnswerDiagnostics
         preferences.OpenAiSettings();
         preferences.Show();
         preferences.UpdateLayout();
-        check("Naby AI settings expose the enable switch, shortcut and Never choice",
-            Diagnostics.Descendants(preferences).OfType<CheckBox>().Any(c=>UI.Identity(c)=="Enable Screenshot Quick Answer shortcut") &&
+        check("Naby AI settings disclose entire-display sending and don't allow it before a display is identified",
+            Diagnostics.Descendants(preferences).OfType<Button>().Any(c=>UI.Identity(c)=="Allow Alt+backtick to send this display to Gemini" && !c.IsEnabled) &&
+            Has(preferences,"entire selected display") &&
             Has(preferences,"Alt+backtick uses the key below Esc on a US keyboard") &&
             Diagnostics.Descendants(preferences).OfType<ComboBox>().Any(c=>UI.Identity(c)=="Dismiss answer after" && c.Items.Contains("Never")));
         check("Naby AI settings expose the 10-second choice",Diagnostics.Descendants(preferences).OfType<ComboBox>()
@@ -244,7 +245,7 @@ internal static class QuickAnswerDiagnostics
         Button Button(Window target,string name)=>Diagnostics.Descendants(target).OfType<Button>().First(b=>Equals(b.Content,name));
         bool Has(Window target,string text)=>Diagnostics.Descendants(target).OfType<TextBlock>().Any(t=>t.Text.Contains(text,StringComparison.Ordinal));
         bool ScreenshotNoticeVisible()=>Diagnostics.Descendants(island).OfType<TextBlock>()
-            .Any(t=>t.IsVisible && t.Text.StartsWith("Screenshot Quick Answer is unavailable",StringComparison.Ordinal));
+            .Any(t=>t.IsVisible && t.Text==ScreenshotAnswerRequest.Setup);
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent,button));
         static void Escape(Window target)=>target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(target),0,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
         static async Task WaitFor(Func<bool> ready,int milliseconds=1000){for(int i=0;i<milliseconds/25 && !ready();i++)await Task.Delay(25);}

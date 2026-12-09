@@ -92,7 +92,7 @@ public sealed partial class OverlayWindow : Window
     private bool displayRefreshQueued,displayRecoveryDisposed;
     private void DisplayChanged(object? sender,EventArgs e)=>Dispatcher.BeginInvoke(()=>
     {
-        if(DiagnosticRun || displayRecoveryDisposed || displayRefreshQueued)return;displayRefreshQueued=true;
+        if(DiagnosticRun || displayRecoveryDisposed || displayRefreshQueued)return;CancelScreenshotAnswer();displayRefreshQueued=true;
         Dispatcher.BeginInvoke(()=>{displayRefreshQueued=false;if(DiagnosticRun || displayRecoveryDisposed || app.Dispatcher.HasShutdownStarted)return;RefreshRuntimeDisplay();app.RuntimeDisplayChanged();});
     });
     internal void RefreshRuntimeDisplay(){if(DiagnosticRun || displayRecoveryDisposed)return;ApplySettings();ReflowDisplay();ConfigureDisplayFollow();CheckEnvironment();}
@@ -281,7 +281,7 @@ public sealed partial class OverlayWindow : Window
         environmentHidden=hide;
         if(TuckRequested)
         {
-            bool engaged=fileDragActive || PointerInside() || PeekInteractionActive || IsMouseCaptureWithin || (expanded && IsKeyboardFocusWithin);
+            bool engaged=ScreenshotAnswerVisible || fileDragActive || PointerInside() || PeekInteractionActive || IsMouseCaptureWithin || (expanded && IsKeyboardFocusWithin);
             if(AutoTuckPolicy.ShouldTuck(TuckRequested,userHidden,expanded,peeking,engaged)){Collapse();ApplyEnvironmentTuck();}
         }
         else SetTucked(false);
